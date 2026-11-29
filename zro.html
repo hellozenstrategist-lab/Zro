@@ -478,6 +478,7 @@ kbd{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3
       <div class="mark" aria-label="Zro home" role="button" tabindex="0"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="#fff" stroke-width="3.4"/><path d="M11 12h10l-10 9h10" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       <button data-page="swarm" aria-current="page" aria-label="Swarm"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="11" rx="5"/><path d="M12 4v3M2 12v2M22 12v2"/><circle cx="9" cy="12.5" r="1.2" fill="currentColor"/><circle cx="15" cy="12.5" r="1.2" fill="currentColor"/></svg><span class="tip">Swarm</span></button>
       <button data-page="subs" aria-label="Subscriptions"><svg class="i" viewBox="0 0 24 24"><circle cx="15" cy="9" r="5"/><path d="M11.5 12.5L4 20M7 17l2 2"/></svg><span class="tip">Subscriptions</span></button>
+      <button data-page="models" aria-label="Models"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg><span class="tip">Models</span></button>
       <button data-desk data-page="usage" aria-label="Usage"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 15v-3M12 15V9M15 15v-5"/></svg><span class="tip">Usage</span></button>
       <button data-page="maps" aria-label="Maps"><svg class="i" viewBox="0 0 24 24"><path d="M3.5 6.5l5-2.5 7 3 5-2.5v13l-5 2.5-7-3-5 2.5z"/><path d="M8.5 4v13M15.5 7v13"/></svg><span class="tip">Maps</span></button>
       <button data-page="contracts" aria-label="Smart Contracts & Fuzzing"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg><span class="tip">Contracts &amp; Fuzz</span></button>
@@ -3984,7 +3985,9 @@ async function initLive() {
   try {
     const p = await (await api('/api/providers')).json(); PROV = p;
     try { JEV = await (await api('/api/jev')).json(); } catch (e) { /* ignore */ }
+    try { MODELS_CFG = await (await api('/api/models')).json(); applyModelLabels(); } catch (e) { /* ignore */ }
     if (page === 'subs') renderPage('subs');
+    if (page === 'models') renderPage('models');
     for (const [k, v] of Object.entries(p.agents)) { const a = byKey(k); a.via = v.via; if (!v.installed) setAgentStatus(k, 'CLI not installed', 'idle'); }
     byKey('zro').model = `Lead brain: ${p.lead_via}`;
     const n = Object.values(p.agents).filter((v) => v.installed).length;
@@ -3997,9 +4000,10 @@ async function initLive() {
 
 // ======================= pages · page transition · click animations =======================
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
-const PAGES = ['swarm', 'subs', 'usage', 'maps', 'contracts', 'activity', 'apps', 'scroll', 'vault', 'docs', 'billing'];
+const PAGES = ['swarm', 'subs', 'models', 'usage', 'maps', 'contracts', 'activity', 'apps', 'scroll', 'vault', 'docs', 'billing'];
 const PAGE_INFO = {
   subs: ['Subscriptions', 'The AI accounts your crew runs on. Each agent is that vendor’s own CLI, signed in on this machine.', 'scanning'],
+  models: ['Models', 'Pick the exact model for each bot, Zro’s lead brain, and Jev’s Vercel AI router. Saved across restarts.', 'crunching-numbers'],
   usage: ['Usage', 'What the crew did in this tab. Resets when you reload.', 'crunching-numbers'],
   activity: ['Activity', 'Every handoff, draft, review and answer, newest first.', 'writing-notes'],
   apps: ['Moods', `${ZRO.list().length} moods, and the whole crew can do every one. Pick a bot, tap a mood.`, 'vibing'],
@@ -4010,7 +4014,7 @@ const PAGE_INFO = {
   scroll: ['Scroll break', 'Doom scroll X, TikTok, Reels and Shorts while the crew works. Zro pulls you back when your answer lands.', 'selfie'],
   vault: ['Obsidian vault', 'Jobs, maps and crew notes land in your vault as real Obsidian notes, and Zro can read your notes for context.', 'reading-docs'],
 };
-let page = 'swarm', paging = false, PROV = null, JEV = null, checking = false, appsP = null;
+let page = 'swarm', paging = false, PROV = null, JEV = null, MODELS_CFG = null, checking = false, appsP = null;
 const PG = {};
 const STATS = { jobs: 0, secs: 0, errors: 0, calls: {}, time: {} };
 for (const a of AGENTS) { STATS.calls[a.key] = 0; STATS.time[a.key] = 0; }
@@ -4054,7 +4058,7 @@ function makePages() {
 function renderPage(k) {
   const P = PG[k]; if (!P) return;
   P.body.replaceChildren(); P.act.replaceChildren();
-  ({ subs: pageSubs, usage: pageUsage, activity: pageActivity, apps: pageApps, docs: pageDocs, billing: pageBilling, maps: pageMaps, contracts: pageContracts, vault: pageVault, scroll: pageScroll })[k](P.body, P);
+  ({ subs: pageSubs, models: pageModels, usage: pageUsage, activity: pageActivity, apps: pageApps, docs: pageDocs, billing: pageBilling, maps: pageMaps, contracts: pageContracts, vault: pageVault, scroll: pageScroll })[k](P.body, P);
 }
 function button(label, cls, fn) { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', fn); return b; }
 
@@ -4898,6 +4902,239 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); reelGo(1); }
   if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); reelGo(-1); }
 });
+
+// ======================= MODELS PAGE =======================
+const DEFAULT_LABELS = { neon: 'Gemini', claude: 'Claude', grok: 'Grok', gpt: 'ChatGPT' };
+function applyModelLabels() {
+  if (!MODELS_CFG) return;
+  const m = MODELS_CFG.models || {};
+  for (const a of AGENTS) {
+    if (a.lead) {
+      const ld = MODELS_CFG.lead || 'claude';
+      const via = MODELS_CFG.agents?.[ld]?.via || ld;
+      a.model = `Lead: ${m.zro || via}`;
+    } else {
+      a.model = m[a.key] || DEFAULT_LABELS[a.key] || a.model;
+    }
+  }
+  renderAgents();
+}
+async function loadModels() {
+  if (!LIVE) return;
+  try {
+    MODELS_CFG = await (await api('/api/models')).json();
+    applyModelLabels();
+    if (page === 'models') renderPage('models');
+  } catch (e) { /* offline */ }
+}
+async function saveModels(payload, msg = 'Model selection saved') {
+  if (!LIVE) { toast('Run Zro server to save model settings'); return; }
+  try {
+    MODELS_CFG = await (await api('/api/models', payload)).json();
+    if (JEV && MODELS_CFG.jev_model) JEV.model = MODELS_CFG.jev_model;
+    applyModelLabels();
+    if (page === 'models') renderPage('models');
+    if (page === 'subs') renderPage('subs');
+    toast(msg);
+  } catch (e) {
+    toast('Could not save models: ' + e.message);
+  }
+}
+function _styledInput(elNode) {
+  elNode.style.width = '100%';
+  elNode.style.padding = '8px 10px';
+  elNode.style.borderRadius = '10px';
+  elNode.style.border = '1px solid rgba(255,255,255,.15)';
+  elNode.style.background = 'rgba(0,0,0,.28)';
+  elNode.style.color = 'inherit';
+  elNode.style.fontSize = '13px';
+  return elNode;
+}
+function pageModels(b, P) {
+  if (!MODELS_CFG && LIVE) loadModels();
+  const cfg = MODELS_CFG || {
+    lead: 'claude',
+    backends: { neon: 'agy', claude: 'claude', grok: 'grok', gpt: 'codex' },
+    valid_clis: { codex: 'ChatGPT · Codex CLI', claude: 'Claude Code CLI', grok: 'Grok CLI', agy: 'Gemini · Antigravity CLI' },
+    models: { zro: '', neon: '', claude: '', grok: '', gpt: '' },
+    presets: {},
+    cli_presets: {},
+    jev_model: JEV?.model || 'openai/gpt-4o-mini',
+    agents: {},
+  };
+  const draftModels = { ...cfg.models };
+  const draftBackends = { ...(cfg.backends || { neon: 'agy', claude: 'claude', grok: 'grok', gpt: 'codex' }) };
+  let draftLead = cfg.lead || 'claude';
+  let draftJev = cfg.jev_model || 'openai/gpt-4o-mini';
+
+  P.act.append(
+    button('Save all', 'btn', () => saveModels({ lead: draftLead, backends: draftBackends, models: draftModels, jev_model: draftJev }, 'All bot models & backends saved')),
+    button('Reset mixed crew', 'btn alt', () => saveModels({
+      lead: 'claude',
+      backends: { neon: 'agy', claude: 'claude', grok: 'grok', gpt: 'codex' },
+      models: { zro: '', neon: '', claude: '', grok: '', gpt: '' },
+    }, 'Reset to mixed crew CLI defaults'))
+  );
+
+  // 0. Quick Fleet Presets (1-click 5x Luna on ChatGPT subscription!)
+  const fleet = el('section', 'card pcard');
+  fleet.append(el('b', null, 'Quick Fleet Presets · ChatGPT Subscription & Mixed Swarms'));
+  fleet.append(el('p', 'kv', 'Run all 5 agents (Zro + Nyx + Sol + Vex + Ace) on your signed-in ChatGPT Codex subscription with one click, or mix backends per bot below.'));
+  const fRow = el('div', 'row2');
+  fRow.style.gap = '8px'; fRow.style.marginTop = '10px'; fRow.style.flexWrap = 'wrap';
+  const allCodex = { neon: 'codex', claude: 'codex', grok: 'codex', gpt: 'codex' };
+  fRow.append(
+    button('🌙 5× GPT-6-Luna (ChatGPT Sub)', 'btn', () => saveModels({
+      lead: 'gpt', backends: allCodex,
+      models: { zro: 'gpt-6-luna', neon: 'gpt-6-luna', claude: 'gpt-6-luna', grok: 'gpt-6-luna', gpt: 'gpt-6-luna' },
+    }, 'All 5 agents set to GPT-6-Luna on ChatGPT (Codex)')),
+    button('🌙 5× GPT-5.6-Luna (ChatGPT Sub)', 'btn alt', () => saveModels({
+      lead: 'gpt', backends: allCodex,
+      models: { zro: 'gpt-5.6-luna', neon: 'gpt-5.6-luna', claude: 'gpt-5.6-luna', grok: 'gpt-5.6-luna', gpt: 'gpt-5.6-luna' },
+    }, 'All 5 agents set to GPT-5.6-Luna on ChatGPT (Codex)')),
+    button('⚡ 5× ChatGPT (Codex default)', 'btn alt', () => saveModels({
+      lead: 'gpt', backends: allCodex,
+      models: { zro: '', neon: '', claude: '', grok: '', gpt: '' },
+    }, 'All 5 agents set to ChatGPT (Codex CLI default)')),
+    button('🔀 Mixed Crew', 'btn alt', () => saveModels({
+      lead: 'claude',
+      backends: { neon: 'agy', claude: 'claude', grok: 'grok', gpt: 'codex' },
+      models: { zro: '', neon: '', claude: '', grok: '', gpt: '' },
+    }, 'Restored mixed crew backends'))
+  );
+  fleet.append(fRow);
+  b.append(fleet);
+
+  // 1. Zro Lead Brain card
+  const zCard = el('section', 'card pcard');
+  const zHead = el('div', 'who');
+  const zInfo = el('div');
+  zInfo.append(el('b', null, 'Zro · Lead Synthesizer'), el('small', null, 'Writes D_1 synthesis, D_2 revisions, and answers Ask mode'));
+  const zPill = el('span', 'pill ' + (draftModels.zro ? 'ok' : ''), draftModels.zro || `via ${NM(draftLead)}`);
+  zPill.style.marginLeft = 'auto';
+  zHead.append(avatar(byKey('zro')), zInfo, zPill);
+  const zGrid = el('div', 'row2');
+  zGrid.style.gap = '10px'; zGrid.style.marginTop = '10px'; zGrid.style.flexWrap = 'wrap';
+
+  const leadSel = _styledInput(el('select'));
+  leadSel.style.flex = '1 1 200px';
+  for (const a of AGENTS.filter((x) => !x.lead)) {
+    const opt = el('option', null, `${a.name} (${cfg.agents?.[a.key]?.via || a.model})`);
+    opt.value = a.key;
+    if (a.key === draftLead) opt.selected = true;
+    leadSel.append(opt);
+  }
+  leadSel.addEventListener('change', () => { draftLead = leadSel.value; });
+
+  const zMdl = _styledInput(el('input'));
+  zMdl.type = 'text'; zMdl.placeholder = 'Lead model (e.g. gpt-6-luna, blank = inherit backend)';
+  zMdl.value = draftModels.zro || '';
+  zMdl.style.flex = '1 1 220px';
+  zMdl.addEventListener('input', () => { draftModels.zro = zMdl.value.trim(); });
+
+  const zSave = button('Apply', 'btn', () => saveModels({ lead: draftLead, models: { zro: draftModels.zro } }, `Zro lead updated (${NM(draftLead)} · ${draftModels.zro || 'default'})`));
+  zGrid.append(leadSel, zMdl, zSave);
+  zCard.append(zHead, zGrid);
+  b.append(zCard);
+
+  // 2. Per-bot cards (Nyx, Sol, Vex, Ace) with CLI backend + model dropdown
+  const cards = el('div', 'cards');
+  for (const a of AGENTS.filter((x) => !x.lead)) {
+    const c = el('section', 'card pcard');
+    const head = el('div', 'who');
+    const info = el('div');
+    const cli = draftBackends[a.key] || cfg.agents?.[a.key]?.cli || a.key;
+    info.append(el('b', null, a.name), el('small', null, `${a.role} · ${cfg.valid_clis?.[cli] || cli}`));
+    const pill = el('span', 'pill ' + (draftModels[a.key] ? 'ok' : ''), draftModels[a.key] || 'CLI default');
+    pill.style.marginLeft = 'auto';
+    head.append(avatar(a), info, pill);
+
+    const bkSel = _styledInput(el('select'));
+    bkSel.style.marginTop = '10px';
+    bkSel.title = `Subscription CLI backend for ${a.name}`;
+    for (const [ck, label] of Object.entries(cfg.valid_clis || { codex: 'ChatGPT · Codex CLI', claude: 'Claude Code CLI', grok: 'Grok CLI', agy: 'Gemini · Antigravity CLI' })) {
+      const opt = el('option', null, `Backend: ${label} (${ck})`);
+      opt.value = ck;
+      if (ck === cli) opt.selected = true;
+      bkSel.append(opt);
+    }
+
+    const sel = _styledInput(el('select'));
+    sel.style.marginTop = '8px';
+    const custom = _styledInput(el('input'));
+    custom.type = 'text'; custom.placeholder = `Or type any --model ID (e.g. gpt-6-luna)…`;
+    custom.value = draftModels[a.key] || '';
+    custom.style.marginTop = '8px';
+
+    const fillPresets = (cliKey, currentVal) => {
+      sel.replaceChildren();
+      const presets = cfg.cli_presets?.[cliKey] || cfg.presets?.[a.key] || [{ id: '', label: 'CLI default' }];
+      let matched = false;
+      for (const p of presets) {
+        const opt = el('option', null, p.label);
+        opt.value = p.id;
+        if (p.id === currentVal) { opt.selected = true; matched = true; }
+        sel.append(opt);
+      }
+      if (currentVal && !matched) {
+        const opt = el('option', null, `Custom: ${currentVal}`);
+        opt.value = currentVal; opt.selected = true;
+        sel.append(opt);
+      }
+    };
+    fillPresets(cli, draftModels[a.key] || '');
+
+    bkSel.addEventListener('change', () => {
+      draftBackends[a.key] = bkSel.value;
+      fillPresets(bkSel.value, draftModels[a.key] || '');
+    });
+    sel.addEventListener('change', () => { draftModels[a.key] = sel.value; custom.value = sel.value; });
+    custom.addEventListener('input', () => { draftModels[a.key] = custom.value.trim(); });
+
+    const row = el('div', 'row2');
+    row.style.gap = '8px'; row.style.marginTop = '10px';
+    row.append(
+      button('Save', 'btn', () => saveModels(
+        { backends: { [a.key]: draftBackends[a.key] }, models: { [a.key]: draftModels[a.key] } },
+        `${a.name} → ${draftBackends[a.key]} · ${draftModels[a.key] || 'CLI default'}`
+      )),
+      button('Default', 'btn alt', () => saveModels({ models: { [a.key]: '' } }, `${a.name} reset to CLI default`))
+    );
+    c.append(head, bkSel, sel, custom, row);
+    cards.append(c);
+  }
+  b.append(cards);
+
+  // 3. Jev (Vercel AI Router) card
+  const jCard = el('section', 'card pcard');
+  const jHead = el('div', 'who');
+  const jInfo = el('div');
+  jInfo.append(el('b', null, 'Jev · Vercel AI Command Router'), el('small', null, 'Decides mode, topology & tailored commands per bot'));
+  jHead.append(jInfo, el('span', 'pill ok', draftJev));
+  const jRow = el('div', 'row2');
+  jRow.style.gap = '10px'; jRow.style.marginTop = '10px'; jRow.style.flexWrap = 'wrap';
+  const jSel = _styledInput(el('select'));
+  jSel.style.flex = '1 1 220px';
+  const jPresets = cfg.presets?.jev || [{ id: 'openai/gpt-4o-mini', label: 'OpenAI GPT-4o Mini' }];
+  let jMatched = false;
+  for (const p of jPresets) {
+    const opt = el('option', null, p.label);
+    opt.value = p.id;
+    if (p.id === draftJev) { opt.selected = true; jMatched = true; }
+    jSel.append(opt);
+  }
+  if (draftJev && !jMatched) {
+    const opt = el('option', null, `Custom: ${draftJev}`); opt.value = draftJev; opt.selected = true; jSel.append(opt);
+  }
+  const jCustom = _styledInput(el('input'));
+  jCustom.type = 'text'; jCustom.placeholder = 'provider/model-id (e.g. openai/gpt-4o-mini)';
+  jCustom.value = draftJev; jCustom.style.flex = '1 1 220px';
+  jSel.addEventListener('change', () => { draftJev = jSel.value; jCustom.value = jSel.value; });
+  jCustom.addEventListener('input', () => { draftJev = jCustom.value.trim(); });
+  jRow.append(jSel, jCustom, button('Save Jev', 'btn', () => saveModels({ jev_model: draftJev }, `Jev router → ${draftJev}`)));
+  jCard.append(jHead, jRow);
+  b.append(jCard);
+}
 
 // ======================= SMART CONTRACTS, FUZZING & GPU DETECTION =======================
 let SC_ENV = null, SC_RUNNING = false, SC_PATH = '', SC_RUNS = 2048, SC_MATCH = '', SC_SEED = '', SC_LOG = [], SC_RESULTS = [], SC_RECEIPT = '';

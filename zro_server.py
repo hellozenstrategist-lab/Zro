@@ -37,12 +37,65 @@ TIMEOUT = int(os.environ.get("ZRO_TIMEOUT", "240"))
 MAX_TEXT = 4000
 FAKE = False
 
+VALID_CLIS = {
+    "agy":    "Gemini · Antigravity CLI",
+    "claude": "Claude Code CLI",
+    "grok":   "Grok CLI",
+    "codex":  "ChatGPT · Codex CLI",
+}
 AGENTS = {
     "neon":   {"name": "Nyx", "cli": "agy",    "via": "Gemini · Antigravity CLI"},
     "claude": {"name": "Sol", "cli": "claude", "via": "Claude Code CLI"},
     "grok":   {"name": "Vex", "cli": "grok",   "via": "Grok CLI"},
-    "gpt":    {"name": "Ace", "cli": "codex",  "via": "Codex CLI"},
+    "gpt":    {"name": "Ace", "cli": "codex",  "via": "ChatGPT · Codex CLI"},
 }
+CLI_MODEL_PRESETS = {
+    "agy": [
+        {"id": "", "label": "CLI default"},
+        {"id": "gemini-4-neon-xhigh", "label": "Gemini 4 Neon (XHigh)"},
+        {"id": "gemini-4-neon-high", "label": "Gemini 4 Neon (High)"},
+        {"id": "gemini-4-neon-medium", "label": "Gemini 4 Neon (Medium)"},
+        {"id": "gemini-4-neon-low", "label": "Gemini 4 Neon (Low)"},
+        {"id": "gemini-4-carbon-high", "label": "Gemini 4 Carbon (High)"},
+        {"id": "gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High)"},
+        {"id": "gemini-3.8-flash-medium", "label": "Gemini 3.8 Flash (Medium)"},
+        {"id": "claude-opus-5-5-high", "label": "Claude Opus 5.5 (High · via agy)"},
+        {"id": "claude-sonnet-5-5-high", "label": "Claude Sonnet 5.5 (High · via agy)"},
+    ],
+    "claude": [
+        {"id": "", "label": "CLI default"},
+        {"id": "opus", "label": "Claude Opus (latest)"},
+        {"id": "sonnet", "label": "Claude Sonnet (latest)"},
+        {"id": "fable", "label": "Claude Fable (latest)"},
+        {"id": "haiku", "label": "Claude Haiku (latest)"},
+    ],
+    "grok": [
+        {"id": "", "label": "CLI default (grok-4.7)"},
+        {"id": "grok-4.7", "label": "Grok 4.7"},
+        {"id": "grok-4.7-build-fast", "label": "Grok 4.7 Build Fast"},
+        {"id": "grok-4.6", "label": "Grok 4.6"},
+        {"id": "grok-4.5", "label": "Grok 4.5"},
+    ],
+    "codex": [
+        {"id": "", "label": "CLI default"},
+        {"id": "gpt-6-luna", "label": "GPT-6-Luna (ChatGPT)"},
+        {"id": "gpt-5.6-luna", "label": "GPT-5.6-Luna (ChatGPT)"},
+        {"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol (ChatGPT)"},
+        {"id": "gpt-6.2-astra", "label": "GPT-6.2-Astra (ChatGPT)"},
+        {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra (ChatGPT)"},
+        {"id": "gpt-6.1-sol", "label": "GPT-6.1-Sol (ChatGPT)"},
+        {"id": "gpt-6-astra", "label": "GPT-6-Astra (ChatGPT)"},
+        {"id": "gpt-6-sol", "label": "GPT-6-Sol (ChatGPT)"},
+    ],
+    "jev": [
+        {"id": "openai/gpt-4o-mini", "label": "OpenAI GPT-4o Mini (fast router)"},
+        {"id": "google/gemini-2.5-flash", "label": "Google Gemini 2.5 Flash"},
+        {"id": "anthropic/claude-haiku-4.5", "label": "Anthropic Claude Haiku 4.5"},
+        {"id": "openai/gpt-4o", "label": "OpenAI GPT-4o"},
+        {"id": "anthropic/claude-sonnet-4", "label": "Anthropic Claude Sonnet 4"},
+    ],
+}
+MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
 LEAD = os.environ.get("ZRO_LEAD", "claude")
 MAPPER = os.environ.get("ZRO_MAPPER", "neon")  # who draws codebase maps
 DATA = Path(os.environ.get("ZRO_DATA", ROOT / "data"))
@@ -51,6 +104,93 @@ JEV = jev.JevRouter(DATA, SETTINGS)
 TASK_MGR = swarm.AsyncTaskManager(max_workers=8, max_subagents=4)
 if LEAD not in AGENTS:
     sys.exit(f"ZRO_LEAD must be one of {', '.join(AGENTS)}")
+
+
+def _codex_presets() -> list[dict]:
+    """Read live ChatGPT subscription models from ~/.codex/models_cache.json if present."""
+    out = [{"id": "", "label": "CLI default"}]
+    seen = {""}
+    cache = Path.home() / ".codex/models_cache.json"
+    try:
+        if cache.is_file():
+            d = json.loads(cache.read_text(encoding="utf-8"))
+            rows = d.get("models") if isinstance(d, dict) else d
+            if isinstance(rows, list):
+                # Put Luna models first so they're easy to pick
+                ranked = sorted(
+                    (m for m in rows if isinstance(m, dict) and m.get("visibility", "list") == "list"),
+                    key=lambda m: (0 if "luna" in str(m.get("slug") or "").lower() else 1),
+                )
+                for m in ranked:
+                    slug = str(m.get("slug") or m.get("id") or "").strip()
+                    name = str(m.get("display_name") or m.get("name") or slug).strip()
+                    if slug and slug not in seen and MODEL_ID_RE.fullmatch(slug):
+                        seen.add(slug)
+                        out.append({"id": slug, "label": f"{name} ({slug})"})
+    except (OSError, ValueError):
+        pass
+    if len(out) <= 1:
+        return list(CLI_MODEL_PRESETS["codex"])
+    return out
+
+
+def active_lead() -> str:
+    lv = SETTINGS.data.get("lead")
+    return lv if lv in AGENTS else LEAD
+
+
+def saved_backends() -> dict[str, str]:
+    raw = SETTINGS.data.get("backends")
+    out = {k: a["cli"] for k, a in AGENTS.items()}
+    if isinstance(raw, dict):
+        for k in out:
+            v = raw.get(k)
+            if isinstance(v, str) and v in VALID_CLIS:
+                out[k] = v
+    return out
+
+
+def cli_backend_for(agent: str) -> str:
+    return saved_backends().get(agent, AGENTS[agent]["cli"])
+
+
+def via_for(agent: str) -> str:
+    return VALID_CLIS[cli_backend_for(agent)]
+
+
+def saved_models() -> dict[str, str]:
+    raw = SETTINGS.data.get("models")
+    out = {k: "" for k in ("zro", *AGENTS)}
+    if isinstance(raw, dict):
+        for k in out:
+            v = raw.get(k)
+            if isinstance(v, str) and (not v.strip() or MODEL_ID_RE.fullmatch(v.strip())):
+                out[k] = v.strip()
+    return out
+
+
+def model_for(agent: str, override: str = "") -> str:
+    cand = (override or "").strip()
+    if cand and MODEL_ID_RE.fullmatch(cand):
+        return cand
+    return saved_models().get(agent, "")
+
+
+def models_status() -> dict:
+    bks = saved_backends()
+    cli_presets = {**CLI_MODEL_PRESETS, "codex": _codex_presets()}
+    per_agent_presets = {k: cli_presets[bks[k]] for k in AGENTS}
+    per_agent_presets["jev"] = cli_presets["jev"]
+    return {
+        "lead": active_lead(),
+        "backends": bks,
+        "valid_clis": VALID_CLIS,
+        "models": saved_models(),
+        "presets": per_agent_presets,
+        "cli_presets": cli_presets,
+        "jev_model": JEV.model,
+        "agents": {k: {"name": a["name"], "cli": bks[k], "via": VALID_CLIS[bks[k]]} for k, a in AGENTS.items()},
+    }
 
 PERSONA = {
     "zro": ("You are Zro, the lead of a local Anti Convergence AI agent swarm. You're cool, confident and clear, "
@@ -92,19 +232,20 @@ def _auth_hint(cli: str, blob: str) -> str:
     return ""
 
 
-def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = None) -> dict:
+def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = None, model_override: str = "") -> dict:
     """Run one agent's CLI headless. Returns {text, model}.
 
     When turbo=True (AntiGravity mode), enables each CLI's full autonomous tool-use flags
     and runs inside `cwd` with an extended timeout.
     """
-    cli = AGENTS[agent]["cli"]
+    cli = cli_backend_for(agent)
+    mdl = model_for(agent, model_override)
     t_lim = TURBO_TIMEOUT if turbo else TIMEOUT
     run_cwd = cwd if (turbo and cwd and cwd.is_dir()) else WORKDIR
     if FAKE:
         time.sleep(0.35)
         nm = AGENTS[agent]["name"]
-        tag = "fake-antigravity" if turbo else "fake"
+        tag = mdl or ("fake-antigravity" if turbo else "fake")
         if "Reply with ONLY this JSON" in prompt:
             return {"text": '{"summary": "Fake map.", "areas": {}, "next": ["Wire the real mapper"]}', "model": tag}
         if "STAGE: ISOLATED PROPOSAL FORMATION" in prompt:
@@ -124,10 +265,13 @@ def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = No
         return {"text": f"[fake {nm}] " + prompt.strip().splitlines()[-1][:160], "model": tag}
     if cli == "claude":
         cmd = (["claude", "--dangerously-skip-permissions", "--no-session-persistence", "--no-chrome",
-                "--max-turns", "12", "--output-format", "json", "-p"]
+                "--max-turns", "12", "--output-format", "json"]
                if turbo else
                ["claude", "--safe-mode", "--tools", "", "--no-session-persistence", "--no-chrome",
-                "--permission-prompts", "none", "--max-turns", "1", "--output-format", "json", "-p"])
+                "--permission-prompts", "none", "--max-turns", "1", "--output-format", "json"])
+        if mdl:
+            cmd += ["--model", mdl]
+        cmd.append("-p")
         r = _run(cmd, prompt, cwd=run_cwd, timeout=t_lim)
         try:
             j = json.loads(r.stdout)
@@ -135,12 +279,15 @@ def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = No
             raise CliError(f"claude gave no JSON (exit {r.returncode}). {_auth_hint(cli, r.stdout + r.stderr)}".strip())
         if j.get("is_error") or not isinstance(j.get("result"), str):
             raise CliError(f"claude failed: {str(j.get('result'))[:200]} {_auth_hint(cli, json.dumps(j))}".strip())
-        return {"text": j["result"], "model": ", ".join(j.get("modelUsage", {})) or "claude"}
+        return {"text": j["result"], "model": ", ".join(j.get("modelUsage", {})) or mdl or "claude"}
     if cli == "grok":
-        cmd = (["grok", "--always-approve", "--max-turns", "12", "--output-format", "json", "-p"]
+        cmd = (["grok", "--always-approve", "--max-turns", "12", "--output-format", "json"]
                if turbo else
                ["grok", "--tools", "", "--no-memory", "--no-subagents", "--disable-web-search",
-                "--max-turns", "1", "--output-format", "json", "-p"])
+                "--max-turns", "1", "--output-format", "json"])
+        if mdl:
+            cmd += ["--model", mdl]
+        cmd.append("-p")
         r = _run(cmd, prompt, cwd=run_cwd, timeout=t_lim)
         try:
             j = json.loads(r.stdout)
@@ -148,16 +295,19 @@ def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = No
             raise CliError(f"grok gave no JSON (exit {r.returncode}). {_auth_hint(cli, r.stdout + r.stderr)}".strip())
         if j.get("stopReason") != "end_turn" or not isinstance(j.get("text"), str):
             raise CliError(f"grok stopped: {j.get('stopReason')} {_auth_hint(cli, json.dumps(j))}".strip())
-        return {"text": j["text"], "model": ", ".join(j.get("modelUsage", {})) or "grok"}
+        return {"text": j["text"], "model": ", ".join(j.get("modelUsage", {})) or mdl or "grok"}
     if cli == "agy":
         event = {"event": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}
         cmd = (["agy", "--dangerously-skip-permissions", "--mode", "auto", "--settings", '{"useG1Credits":false}',
                 "--input-format", "stream-json", "--output-format", "stream-json",
-                "--print-timeout", f"{t_lim - 10}s", "--print="]
+                "--print-timeout", f"{t_lim - 10}s"]
                if turbo else
                ["agy", "--disable-slash-commands", "--sandbox", "--settings", '{"useG1Credits":false}',
                 "--input-format", "stream-json", "--output-format", "stream-json",
-                "--print-timeout", f"{t_lim - 10}s", "--print="])
+                "--print-timeout", f"{t_lim - 10}s"])
+        if mdl:
+            cmd += ["--model", mdl]
+        cmd.append("--print=")
         r = _run(cmd, json.dumps(event) + "\n", cwd=run_cwd, timeout=t_lim)
         res = None
         for line in r.stdout.splitlines():
@@ -170,11 +320,14 @@ def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = No
         if not res or res.get("status") != "SUCCESS" or not isinstance(res.get("response"), str):
             raise CliError(f"agy (Gemini) failed: {(res or {}).get('status') or r.stderr[-200:]} "
                            f"{_auth_hint(cli, r.stdout + r.stderr)}".strip())
-        return {"text": res["response"].strip(), "model": "gemini (antigravity)"}
+        return {"text": res["response"].strip(), "model": mdl or "gemini (antigravity)"}
     if cli == "codex":
-        cmd = (["codex", "exec", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--json", "-"]
+        cmd = (["codex", "exec", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--json"]
                if turbo else
-               ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-"])
+               ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json"])
+        if mdl:
+            cmd += ["--model", mdl]
+        cmd.append("-")
         r = _run(cmd, prompt, cwd=run_cwd, timeout=t_lim)
         text = None
         for line in r.stdout.splitlines():
@@ -189,7 +342,7 @@ def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = No
                 raise CliError(f"codex failed: {str(e)[:200]} {_auth_hint(cli, line)}".strip())
         if not isinstance(text, str):
             raise CliError(f"codex gave no answer (exit {r.returncode}). {_auth_hint(cli, r.stdout + r.stderr)}".strip())
-        return {"text": text, "model": "codex"}
+        return {"text": text, "model": mdl or "codex"}
     raise CliError(f"unknown cli {cli}")
 
 
@@ -237,7 +390,7 @@ PATH_RE = re.compile(r"(~?/[^\s'\"`,;]+)")
 
 
 def cli_of(agent: str) -> str:
-    return LEAD if agent == "zro" else agent
+    return active_lead() if agent == "zro" else agent
 
 
 def injected(agent: str) -> str:
@@ -307,10 +460,10 @@ def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "s
         emit({"type": "done", "secs": round(time.time() - t0, 1)})
         return
 
-    lead = LEAD
+    lead = active_lead()
     if mode == "ask":
         emit({"type": "status", "agent": "zro", "anim": "ponder", "label": "Zro is pondering", "sub": f"via {AGENTS[lead]['via']}"})
-        out = call_cli(lead, prompt_for("zro", ctx + injected("zro") + f"The user asks you:\n{text}", N, thread="zro"))
+        out = call_cli(lead, prompt_for("zro", ctx + injected("zro") + f"The user asks you:\n{text}", N, thread="zro"), model_override=model_for("zro"))
         remember("zro", "User", text); remember("zro", "Zro", out["text"])
         emit({"type": "message", "agent": "zro", "text": out["text"], "model": out["model"]})
         rec.update(final=out["text"], model=out["model"], secs=round(time.time() - t0, 1)); save_to_vault(rec, N, emit)
@@ -396,14 +549,15 @@ def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "s
             JOB["draft"] = d_txt
 
     def _swarm_cli(a: str, p: str) -> dict:
-        return call_cli(a, p, turbo=turbo, cwd=found_repo)
+        ovr = model_for("zro") if (a == lead and ("STAGE: SYNTHESIS DRAFT" in p or "STAGE: BOUNDED REVISION" in p)) else ""
+        return call_cli(a, p, turbo=turbo, cwd=found_repo, model_override=ovr)
 
     res = swarm.run_swarm_protocol(
         task=text,
         mode="hunt" if turbo else effective_mode,
         lead=lead,
         names=N,
-        vias={k: a["via"] for k, a in AGENTS.items()},
+        vias={k: via_for(k) for k in AGENTS},
         context_block=ctx + mapctx,
         surface_info=surface_info,
         call_cli=_swarm_cli,
@@ -520,7 +674,8 @@ def run_interrupt(agent: str, ask: str, emit, N: dict):
 def providers(check: bool = False) -> dict:
     out = {}
     for key, a in AGENTS.items():
-        info = {"name": a["name"], "via": a["via"], "cli": a["cli"], "installed": bool(shutil.which(a["cli"])) or FAKE}
+        cli_bin = cli_backend_for(key)
+        info = {"name": a["name"], "via": via_for(key), "cli": cli_bin, "installed": bool(shutil.which(cli_bin)) or FAKE}
         if check and info["installed"]:
             t = time.time()
             try:
@@ -530,7 +685,8 @@ def providers(check: bool = False) -> dict:
                 info.update(ok=False, error=str(e))
             info["secs"] = round(time.time() - t, 1)
         out[key] = info
-    return {"lead": LEAD, "lead_via": AGENTS[LEAD]["via"], "agents": out, "fake": FAKE}
+    ld = active_lead()
+    return {"lead": ld, "lead_via": via_for(ld), "agents": out, "fake": FAKE, "models": saved_models(), "backends": saved_backends()}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -612,6 +768,8 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, sc.env_status())
         if path == "/api/jev":
             return self._json(200, JEV.status())
+        if path == "/api/models":
+            return self._json(200, models_status())
         self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
@@ -628,6 +786,40 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, providers(check=True))
         if self.path == "/api/jev/check":
             return self._json(200, JEV.ping())
+        if self.path == "/api/models":
+            cur_b = saved_backends()
+            if isinstance(req.get("backends"), dict):
+                for k, v in req["backends"].items():
+                    if k not in cur_b:
+                        continue
+                    if v not in VALID_CLIS:
+                        return self._json(400, {"error": f"bad backend for {k}: {v}"})
+                    cur_b[k] = v
+                SETTINGS.data["backends"] = cur_b
+            cur_m = saved_models()
+            if isinstance(req.get("models"), dict):
+                for k, v in req["models"].items():
+                    if k not in cur_m:
+                        continue
+                    if not isinstance(v, str):
+                        return self._json(400, {"error": f"bad model for {k}"})
+                    s = v.strip()
+                    if s and not MODEL_ID_RE.fullmatch(s):
+                        return self._json(400, {"error": f"invalid model id for {k}: {s[:40]}"})
+                    cur_m[k] = s
+                SETTINGS.data["models"] = cur_m
+            if "lead" in req:
+                if req["lead"] not in AGENTS:
+                    return self._json(400, {"error": f"lead must be one of {', '.join(AGENTS)}"})
+                SETTINGS.data["lead"] = req["lead"]
+            if "jev_model" in req and isinstance(req["jev_model"], str):
+                jm = req["jev_model"].strip()
+                if jm and not re.fullmatch(r"[a-z0-9._-]+/[a-z0-9._-]+", jm):
+                    return self._json(400, {"error": "jev_model must look like provider/model-id"})
+                if jm:
+                    SETTINGS.data["jev_model"] = jm
+            SETTINGS.save()
+            return self._json(200, models_status())
         if self.path == "/api/jev/config":
             if "enabled" in req and isinstance(req["enabled"], bool):
                 SETTINGS.data["jev_enabled"] = req["enabled"]

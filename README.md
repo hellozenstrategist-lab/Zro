@@ -1,5 +1,7 @@
 # Zro — local agent swarm on your own AI subscriptions
 
+**Version 0.2.0**
+
 Zro is a free, local "agent swarm" app. Your own AI subscriptions become a crew: **Zro** leads, **Nyx** (Gemini) drafts, and **Sol** (Claude), **Vex** (Grok) and **Ace** (ChatGPT) review. It runs on your machine through each vendor's official CLI, so you need no API keys and no Zro account.
 
 ![The crew](docs/screens/crew-poster.png)
@@ -64,9 +66,11 @@ Antigravity), so Gemini goes through `agy`.
 - CLIs run with tools off where the CLI allows it (`claude --tools ""`, `grok --tools ""`); `agy --sandbox`; `codex --sandbox read-only`. They run in an empty temp dir with a 240 s timeout.
 - `agy` and `codex` can still read files by absolute path in their sandboxes. Don't expose this server beyond your machine.
 
+- **AntiGravity (turbo) mode is different.** It runs each CLI with its own skip-permissions flag (`claude --dangerously-skip-permissions`, `agy --dangerously-skip-permissions --mode auto`, `codex --dangerously-bypass-approvals-and-sandbox`) inside the repo you name. The agents can then edit files and run commands there without asking. Only use it on code you've committed or backed up, never on a repo you don't trust.
+
 ## Files
 
-- `zro_server.py`: local server (CLI adapters, SSE, API). `zro_swarm.py`: async swarm engine, evidence ledger, Anti Convergence protocol. `zro_sc.py`: smart contract audit/fuzz and GPU detection. `zro_maps.py` / `zro_vault.py`: codebase maps / Obsidian.
+- `zro_server.py`: local server (CLI adapters, SSE, API, per-bot backend and `--model` routing, AntiGravity turbo mode; reads the live ChatGPT model list from `~/.codex/models_cache.json` if it exists). `zro_jev.py`: Jev, the command router (Vercel AI Gateway; key kept in `data/jev.key` or env, never in the repo). `zro_swarm.py`: async swarm engine, evidence ledger, Anti Convergence protocol. `zro_sc.py`: smart contract audit/fuzz and GPU detection. `zro_maps.py` / `zro_vault.py`: codebase maps / Obsidian.
 - `tools/test_swarm.py`: test suite (`python3 tools/test_swarm.py`).
 - `docs/screens/`: screenshots.
 

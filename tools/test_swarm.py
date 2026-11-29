@@ -283,6 +283,26 @@ def test_http_sse_server_fake_mode():
             detail = json.loads(req(f"/api/runs/{rcpt['receipt_digest'][:16]}").read())
             assert detail["receipt_digest"] == rcpt["receipt_digest"]
 
+            # Test per-bot model selection API (/api/models)
+            m0 = json.loads(req("/api/models").read())
+            assert "presets" in m0 and "neon" in m0["presets"]
+            m1 = json.loads(req("/api/models", {
+                "lead": "grok",
+                "models": {"neon": "gemini-4-neon-high", "claude": "opus", "grok": "grok-4.7", "gpt": "o3", "zro": "grok-4.7"},
+                "jev_model": "google/gemini-2.5-flash",
+            }).read())
+            assert m1["lead"] == "grok"
+            assert m1["models"]["neon"] == "gemini-4-neon-high" and m1["models"]["claude"] == "opus"
+            assert m1["jev_model"] == "google/gemini-2.5-flash"
+
+            # Verify invalid flag-like model IDs are rejected with HTTP 400
+            bad_rejected = False
+            try:
+                req("/api/models", {"models": {"neon": "--danger"}})
+            except urllib.error.HTTPError as he:
+                bad_rejected = (he.code == 400)
+            assert bad_rejected, "invalid model ID must be rejected with 400"
+
             # Test async interrupt + /api/tasks
             sub_evs = sse("/api/interrupt", {"agent": "grok", "text": "check JWT alg none"})
             assert any(e["type"] == "sub_result" for e in sub_evs)
