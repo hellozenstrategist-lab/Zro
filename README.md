@@ -102,3 +102,7 @@ Antigravity), so Gemini goes through `agy`.
   - Full feeds open in a pop-up window, because the sites refuse to be framed.
   - Pull me back: when a job finishes, Zro brings you back to the answer.
 - Tests: `tools/api_smoke.py` (fake server + fixtures) and `tools/real_e2e.py` (real CLIs, fixture repo + vault).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
