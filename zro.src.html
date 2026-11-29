@@ -1,0 +1,2063 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<title>Zro — your agent swarm</title>
+<style>
+:root{
+  --bezel:#050505; --ink:#fff; --ink2:rgba(255,255,255,.76); --ink3:rgba(255,255,255,.54);
+  --glass:rgba(24,33,34,.62); --glass2:rgba(8,13,14,.55); --stroke:rgba(255,255,255,.14); --stroke2:rgba(255,255,255,.3);
+  --paper:#f3ecdc; --gold:#f2c14e; --pink:#ff3ea5; --violet:#7a3cff; --blue:#2f6bff; --go:#57e3a0; --wait:#ffcf5a;
+  --blur:blur(22px) saturate(1.3); --r-lg:26px; --r-md:18px;
+  font-family:Inter,"SF Pro Text","Segoe UI Variable",ui-sans-serif,system-ui,-apple-system,Roboto,sans-serif;
+  color:var(--ink); -webkit-font-smoothing:antialiased; font-feature-settings:"ss01","cv11";
+}
+*{box-sizing:border-box} html,body{margin:0;height:100%} body{background:#5f7479;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit} button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:12px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block}
+
+.device{position:relative;z-index:1;height:100vh;height:100dvh;padding:20px;display:flex}
+.frame{flex:1;min-width:0;display:grid;grid-template-columns:76px minmax(0,1fr);background:var(--bezel);border-radius:42px;padding:10px 10px 10px 0;box-shadow:0 40px 90px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.04)}
+
+/* rail */
+.rail{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 0 10px}
+.rail .mark{width:44px;height:44px;display:grid;place-items:center;margin-bottom:10px}
+.rail .mark svg{width:30px;height:30px}
+.rail button{width:48px;height:48px;border-radius:50%;border:0;background:transparent;color:#fff;display:grid;place-items:center;position:relative;transition:background .15s}
+.rail button:hover{background:#151517}
+.rail button[aria-current=page]{background:#1d1d20}
+.rail svg.i{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rail .tip{position:absolute;left:58px;white-space:nowrap;background:#111;border:1px solid #222;font-size:12px;padding:5px 9px;border-radius:8px;opacity:0;pointer-events:none;transform:translateX(-4px);transition:.15s;z-index:30}
+.rail button:hover .tip,.rail button:focus-visible .tip{opacity:1;transform:none}
+.rail .sp{flex:1}
+.orb{width:34px!important;height:34px!important;background:conic-gradient(from 200deg,#ff3ea5,#ffcf5a,#57e3a0,#2f6bff,#7a3cff,#ff3ea5)!important;box-shadow:0 0 0 3px #050505,0 0 0 4px rgba(255,255,255,.18)}
+
+/* screen */
+.screen{position:relative;min-width:0;min-height:0;border-radius:32px;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr);background:#566b70;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+#skyIn{position:absolute;inset:0;width:100%;height:100%;z-index:0;display:block}
+.screen>header,.screen>div{position:relative;z-index:1}
+.top{display:flex;align-items:center;gap:14px;padding:18px 22px 14px;min-width:0}
+.brand{display:flex;align-items:baseline;gap:10px;min-width:0}
+.brand b{font-size:24px;font-weight:750;letter-spacing:-.05em;text-shadow:0 1px 12px rgba(0,0,0,.18)}
+.brand span{font-size:13px;color:#fff;font-weight:550;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.search{flex:1;max-width:420px;margin:0 auto;display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:14px;background:rgba(10,16,17,.28);border:1px solid var(--stroke);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur)}
+.search svg{width:16px;height:16px;flex:none;stroke:var(--ink3);fill:none;stroke-width:2}
+.search input{flex:1;min-width:0;background:none;border:0;outline:0;font-size:14px}
+.search input::placeholder{color:var(--ink3)}
+kbd{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3);border:1px solid var(--stroke);border-radius:6px;padding:4px 6px}
+.chip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:550;background:rgba(10,16,17,.32);border:1px solid var(--stroke);white-space:nowrap}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px rgba(87,227,160,.2)}
+.ghost{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--stroke2);background:rgba(6,10,11,.5);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);font-size:12.5px;font-weight:600;white-space:nowrap}
+.ghost[aria-expanded=true]{background:#fff;color:#0b0b0c;border-color:#fff}
+
+.screen>div{display:flex;flex-direction:column;min-height:0}
+.grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 344px;gap:16px;padding:0 22px 22px;min-height:0}
+.card{background:var(--glass);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);border:1px solid var(--stroke);border-radius:var(--r-lg);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 14px 40px rgba(0,0,0,.14)}
+
+/* conversation */
+.convo{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;min-height:0;min-width:0}
+.grid>*{min-width:0}
+.chead{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid rgba(255,255,255,.08)}
+.av{width:42px;height:42px;border-radius:50%;flex:none;overflow:hidden;background:var(--paper);display:grid;place-items:center;box-shadow:0 0 0 2px rgba(255,255,255,.9)}
+.av svg{width:100%;height:100%}
+.mono{width:42px;height:42px;border-radius:13px;flex:none;background:#050505;display:grid;place-items:center;font-weight:800;font-size:18px;letter-spacing:-.04em;position:relative;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.mono::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--dot,#7cf)}
+.chead .t{min-width:0;flex:1}
+.chead h1{margin:0;font-size:18px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.lead{font-size:10px;font-weight:800;letter-spacing:.08em;padding:3px 7px;border-radius:6px;color:#0b0b0c;background:linear-gradient(90deg,#ffe08a,var(--gold))}
+.chead p{margin:2px 0 0;font-size:13px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--go);margin-right:6px;vertical-align:1px}
+.live.wait{background:var(--wait)}.live.idle{background:rgba(255,255,255,.4)}
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.08)}
+.seg button{border:0;background:none;border-radius:9px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--ink2)}
+.seg button[aria-pressed=true]{background:#fff;color:#0b0b0c}
+.seg button[data-m="antigravity"][aria-pressed=true]{background:linear-gradient(135deg,#ff6a00,#ff2d78);color:#fff;box-shadow:0 0 14px rgba(255,45,120,.45)}
+
+.thread{overflow:auto;padding:18px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth;overscroll-behavior:contain}
+.thread::-webkit-scrollbar{width:8px}.thread::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:8px}
+.hero{display:flex;align-items:center;gap:22px;padding:6px 4px 10px}
+.sticker{width:168px;height:168px;flex:none;border-radius:28px;background:var(--paper);transform:rotate(-3deg);box-shadow:0 18px 40px rgba(0,0,0,.25),inset 0 0 0 1px rgba(0,0,0,.06);display:grid;place-items:center;overflow:hidden}
+.sticker svg{width:150px;height:150px}
+.hero h2{margin:0 0 6px;font-size:clamp(26px,3.2vw,40px);line-height:1.02;font-weight:750;letter-spacing:-.045em}
+.hero p{margin:0;font-size:15px;line-height:1.5;color:var(--ink2);max-width:42ch}
+.row{display:flex;gap:10px;align-items:flex-end}
+.row.you{justify-content:flex-end}
+.row .av{width:30px;height:30px;box-shadow:0 0 0 1.5px rgba(255,255,255,.85)}
+.row .mono{width:30px;height:30px;border-radius:9px;font-size:13px}.row .mono::after{display:none}
+.bub{max-width:min(600px,82%);padding:11px 15px;border-radius:20px;font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.them .bub{background:var(--glass2);border:1px solid rgba(255,255,255,.1);border-bottom-left-radius:7px}
+.you .bub{background:#fff;color:#0d0f10;border-bottom-right-radius:7px}
+.bub .cap{display:block;font-size:11.5px;font-weight:700;color:var(--ink3);margin-bottom:3px}
+.bub .meta{display:block;font-size:11px;color:var(--ink3);margin-top:6px}
+.note{align-self:center;font-size:12px;color:var(--ink2);padding:5px 12px;border-radius:999px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.08)}
+
+.composer{padding:12px 14px 14px;border-top:1px solid rgba(255,255,255,.08)}
+.cbar{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.cbar .via{margin-left:auto;font-size:12px;color:var(--ink3)}
+.field{display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 14px;border-radius:20px;background:rgba(5,9,10,.38);border:1px solid var(--stroke);transition:border-color .15s,box-shadow .15s}
+.field:focus-within{border-color:rgba(255,255,255,.45);box-shadow:0 0 0 4px rgba(255,255,255,.08)}
+.field textarea{flex:1;min-width:0;resize:none;border:0;outline:0;background:none;padding:9px 0;min-height:40px;max-height:160px;font-size:15px;line-height:1.45}
+.field textarea::placeholder{color:var(--ink3)}
+.send{width:40px;height:40px;border-radius:50%;border:0;background:#fff;color:#0b0b0c;display:grid;place-items:center;flex:none;transition:transform .12s,opacity .15s}
+.send:disabled{opacity:.35;cursor:default}.send:not(:disabled):active{transform:scale(.94)}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.hint{margin:8px 4px 0;font-size:12px;color:var(--ink3)}
+
+/* side */
+.side{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto;padding-bottom:2px}
+.side::-webkit-scrollbar{width:0}
+.start{position:relative;border-radius:var(--r-lg);background:#060609;padding:16px 16px 10px;box-shadow:0 0 40px rgba(122,60,255,.28),0 0 70px rgba(255,62,165,.12)}
+.start::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:linear-gradient(140deg,var(--pink),var(--violet) 45%,var(--blue));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.start h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink3);display:flex;justify-content:space-between;align-items:center}
+.start h3 button{border:0;background:none;color:var(--ink3);font-size:12px;padding:2px 4px}
+.step{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:7px 0;font-size:14.5px;color:var(--ink2)}
+.step .ck{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none;background:#141418;border:1px solid #26262c}
+.step .ck svg{width:15px;height:15px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.step.now{color:#fff;font-weight:600}.step.now .ck{background:#fff;border-color:#fff}.step.now .ck svg{stroke:#0b0b0c}
+.step.done span{text-decoration:line-through;text-decoration-color:rgba(255,255,255,.3)}
+.sh{display:flex;align-items:baseline;justify-content:space-between;padding:6px 4px 0}
+.sh{text-shadow:0 1px 3px rgba(0,0,0,.55),0 0 14px rgba(0,0,0,.35)}.sh b{font-size:15px;font-weight:700;letter-spacing:-.01em}.sh span{font-size:12px;color:#fff;font-weight:550}
+.agents{display:flex;flex-direction:column;gap:10px}
+.agent{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;text-align:left;padding:12px;border-radius:var(--r-md);background:var(--glass);border:1px solid var(--stroke);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);transition:background .15s,border-color .15s,transform .15s}
+.agent:hover{background:rgba(16,23,24,.72);transform:translateY(-1px)}
+.agent[aria-selected=true]{background:rgba(6,10,11,.78);border-color:rgba(255,255,255,.75);box-shadow:0 0 0 3px rgba(255,255,255,.08)}
+.agent .n b{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:650;letter-spacing:-.01em}
+.agent .n small{display:block;font-size:12.5px;color:var(--ink2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent .st{font-size:11.5px;color:var(--ink3);text-align:right;white-space:nowrap}
+.agent .model{display:block;font-size:11px;color:var(--ink3);margin-top:2px}
+.unread{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#fff;color:#0b0b0c;font-size:11px;font-weight:800;display:inline-grid;place-items:center}
+.empty{font-size:13px;color:var(--ink2);padding:10px 4px}
+.notice{align-self:center;font-size:11.5px;color:var(--ink2);padding:5px 12px;border-radius:999px;background:rgba(6,10,11,.72);margin:2px 0 0}
+
+/* strip (mobile swarm switcher) */
+.strip{display:none}
+
+/* inner workings drawer */
+.drawer{position:absolute;top:72px;right:22px;bottom:22px;width:360px;max-width:calc(100% - 44px);padding:18px;display:flex;flex-direction:column;gap:16px;overflow:auto;z-index:5;background:rgba(10,14,15,.72);transform:translateX(calc(100% + 40px));transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden}
+.drawer.open{transform:none;visibility:visible}
+.drawer header{display:flex;align-items:center;justify-content:space-between}
+.drawer h2{margin:0;font-size:16px;font-weight:700}
+.x{width:32px;height:32px;border-radius:50%;border:1px solid var(--stroke);background:transparent;display:grid;place-items:center}
+.x svg{width:14px;height:14px;stroke:#fff;stroke-width:2.2;fill:none;stroke-linecap:round}
+.lbl{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin:0 0 10px}
+.route{list-style:none;margin:0;padding:0;position:relative}
+.route li{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:8px 0;font-size:14px;position:relative}
+.route li::before{content:"";position:absolute;left:10px;top:28px;bottom:-8px;width:2px;background:rgba(255,255,255,.12)}
+.route li:last-child::before{display:none}
+.route .pt{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:#0b0f10;z-index:1}
+.route li.done .pt{background:var(--go);border-color:var(--go)}
+.route li.now .pt{border-color:var(--wait);box-shadow:0 0 0 4px rgba(255,207,90,.18)}
+.route li.now{font-weight:650}
+.route small{color:var(--ink3);font-size:12px}
+.gates{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.gates i{height:22px;border-radius:7px;background:rgba(255,255,255,.1)}.gates i.now{background:var(--wait)}.gates i.ok{background:var(--go)}
+.lcd{background:#c9d19a;color:#2f3a14;border-radius:14px;padding:12px 14px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;box-shadow:inset 0 2px 8px rgba(0,0,0,.2)}
+.muted{font-size:12px;color:var(--ink3);margin:8px 0 0}
+
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;background:#fff;color:#0b0b0c;font-size:13px;font-weight:600;padding:10px 16px;border-radius:999px;box-shadow:0 12px 30px rgba(0,0,0,.25);transition:.2s;z-index:50;pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+.sticker svg.zs{width:100%;height:100%}
+.moods{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.moods button{height:28px;padding:0 11px;border-radius:999px;border:1px solid var(--stroke);background:rgba(0,0,0,.22);font-size:12px;font-weight:600;color:var(--ink2)}
+.moods button[aria-pressed=true]{background:#fff;color:#0b0b0c;border-color:#fff}
+.moods .galLink{height:28px;display:inline-flex;align-items:center;padding:0 11px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.45)}
+.moods .galLink:hover{background:rgba(255,255,255,.12)}
+.moods button:disabled{opacity:.45;cursor:default}
+.typing .bub{display:flex;align-items:center;gap:10px;padding:6px 14px 6px 6px}
+.typing .mini{width:58px;height:58px;flex:none;border-radius:14px;background:var(--paper);overflow:hidden}
+.typing .mini svg{width:100%;height:100%}
+.typing b{font-weight:650}
+.typing small{display:block;color:var(--ink3);font-size:12px;margin-top:1px}
+.dots{display:inline-flex;gap:3px;margin-left:4px;vertical-align:middle}
+.dots i{width:5px;height:5px;border-radius:50%;background:currentColor;animation:dot 1s steps(1) infinite}
+.dots i:nth-child(2){animation-delay:.33s}.dots i:nth-child(3){animation-delay:.66s}
+@keyframes dot{0%{opacity:.25}33%{opacity:1}66%{opacity:.25}}
+.agent.ping,.strip button.ping .mono{animation:ping .9s steps(6) 3}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(98,214,255,.9)}50%{box-shadow:0 0 0 6px rgba(98,214,255,.35)}100%{box-shadow:0 0 0 12px rgba(98,214,255,0)}}
+.agent .recv{font-size:11px;font-weight:700;color:#62d6ff;white-space:nowrap}
+
+/* ---------- pages ---------- */
+.screen>.page{grid-area:2/1}
+.pg{flex:1;min-height:0;overflow:auto;padding:0 22px 22px;display:flex;flex-direction:column;gap:14px;scrollbar-width:thin}
+.pghead{position:relative;display:flex;align-items:center;gap:18px;padding:16px 20px}
+.pgz{width:92px;height:92px;flex:none;border-radius:22px;background:var(--paper);transform:rotate(-3deg);overflow:hidden;box-shadow:0 12px 28px rgba(0,0,0,.22);cursor:pointer}
+.pgz svg{width:100%;height:100%}
+.pghead>div:nth-child(2){min-width:0;flex:1}
+.pghead h1{margin:0;font-size:28px;font-weight:750;letter-spacing:-.04em}
+.pghead p{margin:4px 0 0;color:var(--ink2);font-size:14px;line-height:1.45;max-width:60ch}
+.pghead .act{display:flex;gap:8px;flex-wrap:wrap}
+.btn{height:36px;padding:0 15px;border-radius:999px;border:0;background:#fff;color:#0b0b0c;font-weight:700;font-size:13px;display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap}
+.btn.alt{background:rgba(6,10,11,.5);color:#fff;border:1px solid var(--stroke2)}
+.btn:disabled{opacity:.5;cursor:default}
+.pgbody{display:flex;flex-direction:column;gap:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.pcard{padding:16px;display:flex;flex-direction:column;gap:10px}
+.who{display:flex;align-items:center;gap:12px}.who b{font-size:15px}.who small{display:block;color:var(--ink3);font-size:12px;margin-top:1px}
+.pill{align-self:flex-start;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.12)}
+.pill.ok{background:rgba(87,227,160,.2);color:#9ff5cc}.pill.bad{background:rgba(255,90,90,.2);color:#ffbcbc}.pill.run{background:rgba(255,207,90,.2);color:#ffe08a}
+.kv.boxed,.pgbody>.kv{align-self:flex-start;padding:8px 12px;border-radius:12px;background:rgba(6,10,11,.62)}
+.kv{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink2);text-shadow:0 1px 3px rgba(0,0,0,.4)}.kv b{color:#fff}.kv.err{color:#ffc9c9;overflow-wrap:anywhere}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tile{padding:16px}.tile b{display:block;font-size:32px;font-weight:750;letter-spacing:-.04em}.tile span{font-size:12.5px;color:var(--ink2)}
+.bars{padding:16px;display:flex;flex-direction:column;gap:12px}.bars .lbl{margin:0}
+.bar{display:grid;grid-template-columns:90px minmax(0,1fr) 110px;align-items:center;gap:12px;font-size:13px;font-weight:600}
+.bar .tr{height:14px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}
+.bar .tr i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--dot) 0 7px,transparent 7px 9px)}
+.bar small{color:var(--ink3);text-align:right;font-weight:500}
+.feed{list-style:none;margin:0;padding:6px 0}
+.feed li{display:grid;grid-template-columns:96px 30px minmax(0,1fr);gap:10px;align-items:center;padding:9px 16px;font-size:13.5px;border-bottom:1px solid rgba(255,255,255,.06)}
+.feed li:last-child{border:0}
+.feed time{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3)}
+.feed .av,.feed .mono{width:28px;height:28px;border-radius:9px;font-size:12px}.feed .av{border-radius:50%}.feed .mono::after{display:none}
+.feed .tx{overflow-wrap:anywhere}.feed li.error .tx{color:#ffc9c9}.feed li.pass .tx{color:#9ff5cc}.feed li.revise .tx{color:#ffe08a}
+.mono.you{background:#fff;color:#0b0b0c;font-size:9.5px!important}
+.empty-st{padding:28px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}.empty-st p{margin:0;color:var(--ink2)}
+.studio{display:grid;grid-template-columns:290px minmax(0,1fr);gap:14px;align-items:start}
+.prev{position:relative;padding:20px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.prev h2{margin:10px 0 0;font-size:20px;letter-spacing:-.02em}
+.sticker.big{width:210px;height:210px;cursor:pointer}.sticker.big svg{width:100%;height:100%}
+.mpick{padding:14px;display:flex;flex-direction:column;gap:12px}
+.mgrid{display:flex;flex-wrap:wrap;gap:6px}
+.mgrid button{height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--stroke);background:rgba(0,0,0,.22);font-size:12px;font-weight:600;color:var(--ink2)}
+.mgrid button[aria-pressed=true]{background:#fff;color:#0b0b0c;border-color:#fff}
+.doc{padding:18px 20px}.doc h2{margin:0 0 8px;font-size:16px}.doc p,.doc li{font-size:14px;line-height:1.55;color:var(--ink2)}.doc p{margin:0}.doc ul{margin:0;padding-left:18px}
+.doc kbd{color:#fff}
+.free{padding:26px;display:flex;flex-direction:column;gap:8px}.free b{font-size:56px;font-weight:800;letter-spacing:-.06em;line-height:1}
+.hero{position:relative}.sticker{cursor:pointer}
+.zbub{position:absolute;left:132px;top:-8px;z-index:4;background:#fff;color:#0b0b0c;font-weight:750;font-size:13px;padding:7px 12px;border-radius:14px 14px 14px 4px;box-shadow:0 10px 24px rgba(0,0,0,.25);white-space:nowrap;pointer-events:none}
+.pghead .zbub{left:96px;top:4px}.prev .zbub{left:50%;top:6px}
+
+/* ---------- page transition: pixel-cloud wipe with Zro dashing across ---------- */
+.screen>.warp{position:absolute;inset:0;z-index:20;display:grid;pointer-events:none;overflow:hidden;border-radius:inherit}
+.warp i{display:block;transform:scale(0)}
+.warp .runner{position:absolute;left:0;bottom:9%;width:180px;height:180px}
+.warp .runner svg{width:100%;height:100%}
+.warp .ttl{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(30px,5vw,64px);font-weight:800;letter-spacing:-.05em;color:#1d2527;opacity:0}
+
+
+/* ---------- agent-to-agent messages ---------- */
+.dm{align-self:center;display:flex;align-items:center;gap:9px;max-width:min(560px,92%);padding:5px 14px 5px 5px;border-radius:999px;background:rgba(4,8,9,.5);border:1px solid rgba(255,255,255,.12);font-size:12.5px;color:var(--ink2);cursor:pointer}
+.dm:hover{border-color:rgba(255,255,255,.3)}
+.pair{display:flex;align-items:center;flex:none}
+.pair .av,.pair .mono{width:24px;height:24px;border-radius:50%;font-size:11px;box-shadow:0 0 0 2px #0b1011}.pair .mono::after{display:none}
+.pair>:last-child{margin-left:-7px}
+.dm b{color:#fff;font-weight:700}.dm .sn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink3)}
+.dm .ln{flex:none;white-space:nowrap}
+.dmstack{position:fixed;bottom:40px;right:48px;z-index:75;display:flex;flex-direction:column-reverse;gap:8px;width:330px;max-width:calc(100vw - 24px);pointer-events:none}
+.dmt{pointer-events:auto;display:grid;grid-template-columns:auto minmax(0,1fr);gap:11px;align-items:center;padding:10px 14px 10px 10px;border-radius:18px;background:rgba(8,12,13,.88);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);border:1px solid var(--stroke2);box-shadow:0 18px 40px rgba(0,0,0,.35);cursor:pointer;text-align:left;color:#fff;font-size:13px}
+.dmt>.av{width:32px;height:32px}
+.dmt .pair .av,.dmt .pair .mono{width:32px;height:32px;font-size:13px}
+.dmt b{display:block;font-weight:700}.dmt small{display:block;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.dmt .zip{display:inline-block;margin:0 4px;color:var(--gold)}
+.chead h1 .rn{width:24px;height:24px;border-radius:8px;border:1px solid var(--stroke);background:rgba(0,0,0,.2);color:var(--ink2);font-size:12px;display:inline-grid;place-items:center;padding:0}
+.chead h1 .rn:hover{color:#fff;border-color:var(--stroke2)}
+.chead h1 .prov{font-size:11.5px;font-weight:600;color:var(--ink3);letter-spacing:0}
+.chead h1 input{font:inherit;width:9ch;background:rgba(0,0,0,.3);border:1px solid #fff;border-radius:9px;padding:0 8px;outline:0;color:#fff}
+@media (max-width:760px){.dmstack{left:12px;right:12px;width:auto;top:10px;bottom:auto;flex-direction:column}}
+
+/* ---------- crew art ---------- */
+.av.crew{background:color-mix(in srgb,var(--dot) 30%,var(--paper))}
+.crewhero .sticker{background:color-mix(in srgb,var(--dot) 24%,var(--paper));transform:rotate(3deg)}
+.crewhero h2{display:flex;align-items:center;gap:10px}
+.crewhero .tag{font-size:11px;font-weight:800;letter-spacing:.08em;padding:3px 8px;border-radius:6px;color:#0b0b0c;background:var(--dot)}
+.crewhero .kv{margin-top:10px}
+.typing .mini .cm{display:none}.typing .mini.crewOn svg:first-child{display:none}.typing .mini.crewOn .cm{display:block}
+.typing .mini.crewOn{background:color-mix(in srgb,var(--dot) 24%,var(--paper))}
+.skinpick{margin-bottom:4px}
+
+/* ---------- maps ---------- */
+.mapform{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mapform input,.vform input,.isheet textarea,.vsearch input{height:36px;min-width:0;padding:0 12px;border-radius:12px;border:1px solid var(--stroke2);background:rgba(4,8,9,.55);color:#fff;outline:0;font-size:13px}
+.mapform input{width:min(340px,60vw)}
+.mapform input:focus,.vform input:focus,.isheet textarea:focus,.vsearch input:focus{border-color:#fff}
+.maplist{display:flex;gap:8px;flex-wrap:wrap}
+.maplist button{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--stroke);background:rgba(4,8,9,.5);font-size:12.5px;font-weight:650}
+.maplist button[aria-pressed=true]{background:#fff;color:#0b0b0c;border-color:#fff}
+.maplist b{font-weight:800}
+.mapsum{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center;padding:16px 18px}
+.mapsum .pct{font-size:44px;font-weight:850;letter-spacing:-.05em;line-height:1}
+.mapsum .pct small{display:block;font-size:11.5px;font-weight:650;letter-spacing:0;color:var(--ink3);margin-top:4px}
+.mapsum p{margin:0;font-size:13.5px;line-height:1.5;color:var(--ink2)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2)}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1.5px solid #111}
+.mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+.mapcard{padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.crumbs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:12.5px;min-height:28px}
+.crumbs button{border:0;background:rgba(0,0,0,.25);border-radius:8px;padding:4px 9px;font-weight:650;color:var(--ink2)}
+.crumbs button:last-child{background:#fff;color:#0b0b0c}
+.crumbs .sep{color:var(--ink3)}
+.crumbs .zout{margin-left:auto;background:rgba(0,0,0,.35)!important;color:#fff!important}
+.board{position:relative;height:clamp(340px,56vh,600px);border-radius:18px;overflow:hidden;background:#efe3c4;
+  background-image:linear-gradient(rgba(17,17,17,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(17,17,17,.06) 1px,transparent 1px);background-size:16px 16px;box-shadow:inset 0 0 0 2px #111}
+.plane{position:absolute;inset:0;transform-origin:0 0}
+.reg{position:absolute;margin:0;padding:8px 9px;border:2.5px solid #111;border-radius:10px;text-align:left;color:#111;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;
+  background-color:var(--c);background-image:radial-gradient(rgba(17,17,17,.13) 1px,transparent 1.2px);background-size:6px 6px;box-shadow:3px 3px 0 #111;transition:box-shadow .12s,transform .12s}
+.reg:hover{box-shadow:5px 5px 0 #111;transform:translate(-1px,-1px)}
+.reg.sel{outline:3px solid #fff;outline-offset:-6px}
+.reg.done{--c:#9be7bf}.reg.wip{--c:#ffd977}.reg.risk{--c:#ff9e9e}.reg.todo{--c:#e4ddcc}.reg.more{--c:#d6d0c2;border-style:dashed}
+.reg b{display:block;font-size:13px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reg small{display:block;font-size:11px;font-weight:650;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reg .pb{height:7px;border:1.5px solid #111;border-radius:4px;background:rgba(255,255,255,.6);overflow:hidden;margin-top:4px}
+.reg .pb i{display:block;height:100%;background:repeating-linear-gradient(90deg,#111 0 5px,transparent 5px 7px)}
+.reg .pin{position:absolute;top:5px;right:6px;width:20px;height:20px;border-radius:6px;border:2px solid #111;display:grid;place-items:center;font-size:11px;font-weight:900;background:#fff}
+.reg.risk .pin{background:#e5484d;color:#fff}.reg.done .pin{background:#2fbf71;color:#fff}
+.reg .mini{position:absolute;left:10px;right:10px;top:48px;bottom:24px;pointer-events:none}
+.mt{position:absolute;border:1.5px solid rgba(17,17,17,.65);border-radius:6px;background:var(--c);font-size:10.5px;font-weight:750;padding:2px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:rgba(17,17,17,.8)}
+.mt.done{--c:#c3f2d8}.mt.wip{--c:#ffe6a6}.mt.risk{--c:#ffc2c2}.mt.todo,.mt.more{--c:#efe9dc}
+.reg .zin{position:absolute;bottom:6px;right:7px;font-size:11px;font-weight:800;opacity:.6}
+.reg.tiny{padding:4px 5px}.reg.tiny small,.reg.tiny .pb,.reg.tiny .pin,.reg.tiny .zin{display:none}.reg.tiny b{font-size:10.5px}
+.reg.micro b{display:none}
+.mapping{position:absolute;inset:0;display:grid;place-items:center;background:rgba(239,227,196,.82);z-index:3;text-align:center;color:#111}
+.mapping .ms{width:150px;height:150px;margin:0 auto}
+.mapping b{display:block;font-size:16px}.mapping small{display:block;font-size:12.5px;opacity:.7;margin-top:3px}
+.mapempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#111;padding:20px}
+.mapempty p{max-width:36ch;margin:6px auto 0;font-size:13.5px;opacity:.75}
+.mapdetail{padding:16px;display:flex;flex-direction:column;gap:12px;position:sticky;top:0}
+.mapdetail h2{margin:0;font-size:18px;letter-spacing:-.02em;overflow-wrap:anywhere}
+.mapdetail code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3);overflow-wrap:anywhere}
+.stbadge{align-self:flex-start;font-size:11.5px;font-weight:800;padding:4px 10px;border-radius:999px;border:2px solid #111;color:#111}
+.stbadge.done{background:#9be7bf}.stbadge.wip{background:#ffd977}.stbadge.risk{background:#ff9e9e}.stbadge.todo,.stbadge.more{background:#e4ddcc}
+.bigbar{height:12px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden}.bigbar i{display:block;height:100%;background:repeating-linear-gradient(90deg,#fff 0 7px,transparent 7px 9px)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stats div{padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.22)}.stats b{display:block;font-size:17px}.stats span{font-size:11.5px;color:var(--ink3)}
+.mapdetail .note2{margin:0;font-size:13.5px;line-height:1.5}
+.mapdetail .note2 small{display:block;color:var(--ink3);font-size:11.5px;margin-top:3px}
+.nextl{margin:0;padding-left:18px;font-size:13px;line-height:1.5;color:var(--ink2)}
+.row2{display:flex;gap:8px;flex-wrap:wrap}
+/* ---------- interrupts + sub-agents ---------- */
+.intr{height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(242,193,78,.7);background:rgba(242,193,78,.14);color:#ffe08a;font-size:12.5px;font-weight:750;white-space:nowrap}
+.intr:hover{background:rgba(242,193,78,.26)}
+.isheet{position:absolute;left:14px;right:14px;top:74px;z-index:6;padding:14px;display:flex;flex-direction:column;gap:10px;background:rgba(8,12,13,.92);border-color:rgba(242,193,78,.55)}
+.isheet h3{margin:0;font-size:15px;display:flex;align-items:center;gap:10px}.isheet h3 .av{width:30px;height:30px}
+.isheet p{margin:0;font-size:12.5px;color:var(--ink2)}
+.isheet textarea{height:72px;padding:10px 12px;resize:none;font:inherit;font-size:14px}
+.isheet .chips{display:flex;gap:6px;flex-wrap:wrap}
+.isheet .chips button{height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--stroke);background:rgba(0,0,0,.3);font-size:12px;color:var(--ink2)}
+.convo{position:relative}
+.sub{align-self:flex-start;display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;max-width:min(620px,92%);padding:10px 14px 10px 10px;border-radius:18px;background:rgba(4,8,9,.55);border:1.5px dashed rgba(242,193,78,.6)}
+.sub .sm{width:64px;height:64px;border-radius:14px;background:color-mix(in srgb,var(--dot) 24%,var(--paper));position:relative;overflow:hidden}
+.sub .sm svg{width:100%;height:100%}
+.sub .sm em{position:absolute;left:3px;bottom:3px;font-style:normal;font-size:9px;font-weight:900;letter-spacing:.06em;background:#111;color:#ffe08a;padding:1px 4px;border-radius:4px}
+.sub b{font-size:13px}.sub .sb{display:block;font-size:12px;color:var(--ink3);margin:2px 0 6px}
+.sub .sr{font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.sub .sf{display:block;margin-top:6px;font-size:11.5px;color:#ffe08a}
+.agent .subw{font-size:11px;font-weight:700;color:#ffe08a;white-space:nowrap}
+/* ---------- vault ---------- */
+.lnk{align-self:center;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;font-size:12px;color:var(--ink2);padding:6px 12px;border-radius:14px;background:rgba(80,50,160,.28);border:1px solid rgba(167,139,250,.45);max-width:92%}
+.lnk a,.vlist a{color:#d9ccff;font-weight:700;text-decoration:none}.lnk a:hover,.vlist a:hover{text-decoration:underline}
+.vgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.vcard{padding:16px;display:flex;flex-direction:column;gap:12px}
+.vcard h2{margin:0;font-size:16px}
+.vform{display:flex;gap:8px;flex-wrap:wrap}.vform input{flex:1 1 220px}
+.tog{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.22);font-size:13.5px}
+.tog small{display:block;color:var(--ink3);font-size:12px}
+.sw{width:46px;height:26px;border-radius:999px;border:0;background:rgba(255,255,255,.2);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .18s steps(3)}
+.sw[aria-pressed=true]{background:#7c5cff}.sw[aria-pressed=true]::after{transform:translateX(20px)}
+.vlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.vlist li{padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.18);font-size:13px;display:grid;gap:2px}
+.vlist small{color:var(--ink3);font-size:11.5px;overflow-wrap:anywhere}
+.vsearch{display:flex;gap:8px}.vsearch input{flex:1}
+.vstate{display:flex;align-items:center;gap:10px;font-size:14px}.vstate i{width:9px;height:9px;border-radius:50%;background:#7c5cff;box-shadow:0 0 0 4px rgba(124,92,255,.25)}
+.vstate.off i{background:rgba(255,255,255,.35);box-shadow:none}
+@media (max-width:1100px){.mapwrap{grid-template-columns:minmax(0,1fr)}.mapdetail{position:static}}
+@media (max-width:760px){.vgrid{grid-template-columns:minmax(0,1fr)}.mapsum{grid-template-columns:minmax(0,1fr)}.board{height:62vh}.isheet{position:fixed;top:auto;bottom:84px;left:8px;right:8px;z-index:50}.intr{height:30px;padding:0 10px}}
+
+/* ---------- scroll break ---------- */
+.scrollwrap{display:grid;grid-template-columns:minmax(0,auto) minmax(260px,1fr);gap:16px 76px;align-items:start}
+.phone{position:relative;width:min(400px,calc(100vw - 40px));height:min(76vh,760px);border-radius:34px;background:#050505;padding:10px;box-shadow:0 24px 60px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.08)}
+.reel{height:100%;overflow-y:auto;scroll-snap-type:y mandatory;border-radius:26px;background:#0b0b0c;scrollbar-width:none;overscroll-behavior:contain}
+.reel::-webkit-scrollbar{display:none}
+.slide{height:100%;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:grid;place-items:center}
+.slide iframe{width:100%;height:100%;border:0;background:#0b0b0c}
+.slide .ph{color:var(--ink3);font-size:13px;text-align:center}
+.slide .src{position:absolute;left:10px;top:10px;font-size:11px;font-weight:800;letter-spacing:.06em;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;pointer-events:none}
+.rail2{position:absolute;right:-56px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px}
+.rail2 button,.rail2 a{width:42px;height:42px;border-radius:50%;border:1px solid var(--stroke2);background:rgba(6,10,11,.7);color:#fff;display:grid;place-items:center;font-size:16px;text-decoration:none}
+.feeds{display:flex;gap:8px;flex-wrap:wrap}
+.feeds button{height:36px;padding:0 13px;border-radius:999px;border:1px solid var(--stroke2);background:rgba(6,10,11,.55);font-weight:750;font-size:13px}
+.scard{padding:16px;display:flex;flex-direction:column;gap:12px}
+.scard h2{margin:0;font-size:16px}
+.scard textarea{min-height:84px;padding:10px 12px;border-radius:12px;border:1px solid var(--stroke2);background:rgba(4,8,9,.55);color:#fff;font:inherit;font-size:13px;resize:vertical;outline:0}
+.doom{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}
+.doom .dz{width:72px;height:72px;border-radius:18px;background:var(--paper);overflow:hidden}.doom .dz svg{width:100%;height:100%}
+.doom b{font-size:26px;letter-spacing:-.03em}.doom small{display:block;color:var(--ink3);font-size:12px}
+.jobpill{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;background:rgba(242,193,78,.14);border:1px solid rgba(242,193,78,.5);font-size:13px;color:#ffe08a}
+.pull{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:rgba(5,8,9,.72);backdrop-filter:blur(6px)}
+.pull .card{padding:26px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;max-width:360px}
+.pull .pz{width:160px;height:160px;border-radius:30px;background:var(--paper);overflow:hidden}.pull .pz svg{width:100%;height:100%}
+.pull h2{margin:0;font-size:24px;letter-spacing:-.03em}.pull p{margin:0;color:var(--ink2);font-size:14px}
+@media (max-width:1000px){.scrollwrap{grid-template-columns:minmax(0,1fr)}.phone{margin:0 auto}.rail2{right:8px;top:auto;bottom:16px;transform:none}}
+/* ---------- click fx ---------- */
+.fxl{position:fixed;inset:0;pointer-events:none;z-index:80}
+.fxl i{position:absolute;display:block;image-rendering:pixelated}
+.fxl b{position:absolute;width:28px;height:28px;margin:-14px;border:2px solid;border-radius:7px}
+@media (max-width:760px){
+  .screen>.warp{position:fixed;border-radius:0;z-index:60}
+  .pg{padding:0 12px 12px;overflow:visible}
+  .pghead{flex-wrap:wrap;padding:14px;gap:14px}.pgz{width:72px;height:72px;border-radius:18px}.pghead h1{font-size:23px}
+  .pghead>div:nth-child(2){flex:1 1 180px}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .studio{grid-template-columns:minmax(0,1fr)}
+  .bar{grid-template-columns:64px minmax(0,1fr) 84px;gap:8px}
+  .feed li{grid-template-columns:70px 28px minmax(0,1fr);padding:9px 12px}
+  .zbub{left:90px}
+}
+@media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr) 300px}.brand span{display:none}}
+@media (max-width:860px){.chip{display:none}}
+@media (max-width:760px){
+  body{overflow:auto}
+  .device{padding:0;height:auto;min-height:100dvh}
+  .frame{display:block;border-radius:0;padding:0;background:transparent;box-shadow:none}
+  #skyIn{display:none}
+  .rail{position:fixed;left:0;right:0;bottom:0;z-index:40;flex-direction:row;justify-content:space-around;gap:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--bezel);border-radius:24px 24px 0 0}
+  .rail .mark,.rail .sp,.rail .tip,.rail [data-desk]{display:none}
+  .rail button{width:44px;height:44px}
+  .screen{border-radius:0;overflow:visible;background:none;box-shadow:none;margin:0;padding-bottom:84px;display:block}
+  .top{padding:14px 14px 10px;gap:10px}
+  .search{display:none}
+  .ghost{margin-left:auto}
+  .strip{display:flex;gap:10px;overflow-x:auto;padding:2px 14px 12px;scrollbar-width:none}
+  .strip::-webkit-scrollbar{display:none}
+  .strip button{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;width:62px;border:0;background:none;font-size:12px;font-weight:600;color:var(--ink2)}
+  .strip button .av,.strip button .mono{width:52px;height:52px;border-radius:50%;font-size:20px}
+  .strip button .mono::after{top:4px;right:4px}
+  .strip button[aria-selected=true]{color:#fff}
+  .strip button[aria-selected=true] .av,.strip button[aria-selected=true] .mono{box-shadow:0 0 0 2px #050505,0 0 0 4px #fff}
+  .grid{display:flex;flex-direction:column;padding:0 12px 12px;gap:12px}
+  .convo{min-height:72vh}
+  .chead{flex-wrap:wrap;padding:14px}.chead .t{flex:1 1 160px}
+  .frame,.screen,.grid{max-width:100vw}
+  .thread{max-height:none}
+  .sticker{width:112px;height:112px;border-radius:22px}.sticker svg{width:100px;height:100px}
+  .hero{gap:16px}.hero p{font-size:14px}
+  .side{overflow:visible}
+  .side .sh,.side .agents{display:none}
+  .drawer{position:fixed;top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;max-height:82vh;border-radius:26px 26px 0 0;padding-bottom:calc(96px + env(safe-area-inset-bottom));transform:translateY(105%);z-index:45}
+  .bub{max-width:86%}
+  .cbar .via{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important;animation:none!important}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- Zro: the hand-drawn mascot plus his drip (shades + chain), drawn over the original line art -->
+    <symbol id="zro-art" viewBox="0 0 1240 1240">
+      <image href="__ZRO__" x="0" y="0" width="1240" height="1240"/>
+      <g transform="translate(404 497) rotate(-26)" stroke="#111" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M-50 -8 L-84 -4" stroke-width="9" fill="none"/>
+        <rect x="-50" y="-15" width="45" height="30" rx="11" fill="#111" stroke-width="5"/>
+        <rect x="5" y="-15" width="45" height="30" rx="11" fill="#111" stroke-width="5"/>
+        <path d="M-6 -6 Q0 -12 6 -6" stroke-width="7" fill="none"/>
+        <path d="M-40 -6 l10 -5 M15 -6 l10 -5" stroke="#fff" stroke-width="4.5" fill="none"/>
+      </g>
+      <g fill="none" stroke-linecap="round">
+        <path d="M352 598 Q420 668 505 592" stroke="#111" stroke-width="13"/>
+        <path d="M352 598 Q420 668 505 592" stroke="#f2c14e" stroke-width="6" stroke-dasharray="11 6"/>
+        <rect x="408" y="626" width="34" height="34" rx="8" fill="#f2c14e" stroke="#111" stroke-width="5" transform="rotate(-8 425 643)"/>
+        <path d="M417 634 h17 l-17 17 h17" stroke="#111" stroke-width="4.5" stroke-linejoin="round" transform="rotate(-8 425 643)"/>
+      </g>
+    </symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  </defs>
+</svg>
+
+<div class="device">
+  <div class="frame">
+    <nav class="rail" aria-label="Main">
+      <div class="mark" aria-label="Zro home" role="button" tabindex="0"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="#fff" stroke-width="3.4"/><path d="M11 12h10l-10 9h10" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <button data-page="swarm" aria-current="page" aria-label="Swarm"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="11" rx="5"/><path d="M12 4v3M2 12v2M22 12v2"/><circle cx="9" cy="12.5" r="1.2" fill="currentColor"/><circle cx="15" cy="12.5" r="1.2" fill="currentColor"/></svg><span class="tip">Swarm</span></button>
+      <button data-page="subs" aria-label="Subscriptions"><svg class="i" viewBox="0 0 24 24"><circle cx="15" cy="9" r="5"/><path d="M11.5 12.5L4 20M7 17l2 2"/></svg><span class="tip">Subscriptions</span></button>
+      <button data-desk data-page="usage" aria-label="Usage"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 15v-3M12 15V9M15 15v-5"/></svg><span class="tip">Usage</span></button>
+      <button data-page="maps" aria-label="Maps"><svg class="i" viewBox="0 0 24 24"><path d="M3.5 6.5l5-2.5 7 3 5-2.5v13l-5 2.5-7-3-5 2.5z"/><path d="M8.5 4v13M15.5 7v13"/></svg><span class="tip">Maps</span></button>
+      <button data-page="contracts" aria-label="Smart Contracts & Fuzzing"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg><span class="tip">Contracts &amp; Fuzz</span></button>
+      <button data-page="activity" aria-label="Activity"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M7.5 14l3-3 2.5 2.5 3.5-4"/></svg><span class="tip">Activity</span></button>
+      <button data-page="apps" aria-label="Moods"><svg class="i" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3.2"/><circle cx="16" cy="8" r="3.2"/><circle cx="8" cy="16" r="3.2"/><circle cx="16" cy="16" r="3.2"/></svg><span class="tip">Moods</span></button>
+      <span class="sp"></span>
+      <button data-page="scroll" aria-label="Scroll break"><svg class="i" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="3"/><path d="M10.5 9.5l4 2.5-4 2.5z"/></svg><span class="tip">Scroll break</span></button>
+      <button data-page="vault" aria-label="Obsidian vault"><svg class="i" viewBox="0 0 24 24"><path d="M9.2 2.8l6.6 2.6 3.6 7.2-3 8.4-7.8.2L4.6 14l1.1-7.6z"/><path d="M9.2 2.8l1.4 8.4 5.2-5.8M10.6 11.2l-6 2.8M10.6 11.2l5.8 9.8"/></svg><span class="tip">Obsidian vault</span></button>
+      <button data-desk data-page="docs" aria-label="Docs"><svg class="i" viewBox="0 0 24 24"><path d="M12 6c-2-1.6-5-2-8-1.5V18c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5C17 4 14 4.4 12 6zM12 6v13.5"/></svg><span class="tip">Docs</span></button>
+      <button data-desk data-page="billing" aria-label="Billing"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M8 7l7-3 1.5 3M16 13h.01"/></svg><span class="tip">Billing · free</span></button>
+      <button class="orb" aria-label="Your account"><span class="tip">Your account</span></button>
+    </nav>
+
+    <div class="screen">
+      <canvas id="skyIn" aria-hidden="true"></canvas>
+      <header class="top">
+        <div class="brand"><b>zro</b><span id="crumb">Swarm · Zro</span></div>
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span class="sr">Search agents</span><input id="search" type="search" placeholder="Find an agent…" autocomplete="off"><kbd>/</kbd></label>
+        <span class="chip" id="liveChip" title="Sample state"><i></i>Preview mode</span>
+        <button class="ghost" id="innerBtn" aria-expanded="false" aria-controls="drawer">Inner workings</button>
+      </header>
+
+      <div class="page" id="pg-swarm">
+        <div class="strip" id="strip" role="tablist" aria-label="Agents"></div>
+        <div class="grid">
+          <section class="card convo" aria-labelledby="cname">
+            <div class="chead">
+              <div id="cav"></div>
+              <div class="t"><h1 id="cname">Zro</h1><p id="cstatus"></p></div>
+              <div class="seg" id="seg" role="group" aria-label="Message type"><button type="button" data-m="delegate" aria-pressed="true">Delegate</button><button type="button" data-m="hunt" aria-pressed="false">Bug Hunt</button><button type="button" data-m="antigravity" aria-pressed="false" title="Turbo mode: full autonomous CLI tool access in target repo">⚡ AntiGravity</button><button type="button" data-m="ask" aria-pressed="false">Ask</button></div>
+            </div>
+            <div class="thread" id="thread" role="log" aria-live="polite" aria-label="Conversation"></div>
+            <form class="composer" id="form">
+              <div class="field"><label class="sr" for="txt">Message</label><textarea id="txt" rows="1"></textarea>
+                <button class="send" id="send" type="submit" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button></div>
+              <p class="hint" id="hint"></p>
+            </form>
+          </section>
+
+          <aside class="side" aria-label="Swarm">
+            <section class="start" id="start" aria-labelledby="startH">
+              <h3 id="startH">Get started <button type="button" id="hideStart" aria-label="Hide get started">Hide</button></h3>
+              <button class="step done" type="button"><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>1. Connect your AI subscription</span></button>
+              <button class="step done" type="button"><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>2. Meet Zro and the crew</span></button>
+              <button class="step now" type="button" id="stepSend"><span class="ck"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span><span>3. Hand Zro your first job</span></button>
+            </section>
+            <div class="sh"><b>Your swarm</b><span id="count">5 agents · your subscriptions</span></div>
+            <div class="agents" id="agents" role="tablist" aria-orientation="vertical" aria-label="Agents"></div>
+            <p class="notice" id="notice">Preview · sample data · nothing is sent</p>
+          </aside>
+        </div>
+      </div>
+
+      <aside class="card drawer" id="drawer" aria-label="Inner workings" aria-hidden="true">
+        <header><h2>Inner workings</h2><button class="x" id="closeDrawer" aria-label="Close inner workings"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+        <div><p class="lbl">Route</p><ol class="route" id="route"></ol></div>
+        <div><p class="lbl">Gates</p><div class="gates" id="gates"></div><p class="muted" id="gatesMeta">0 of 12 passed · idle</p></div>
+        <div><p class="lbl">Ledger</p><div class="lcd" id="lcd"></div></div>
+      </aside>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+// Roster is data. Zro leads, the drafter proposes, three reviewers check in order, you decide.
+// Keys are stable (they pick the CLI); names are just display names and the user can rename the crew.
+const AGENTS = [
+  { key:'zro',    name:'Zro', role:'Lead · async synthesis & handoff',    model:'Routes to your crew', st:'run',  lead:true, unread:0 },
+  { key:'neon',   name:'Nyx', role:'Builder · mechanisms & fixes',        model:'Gemini',  dot:'#62d6ff', st:'wait', unread:1 },
+  { key:'claude', name:'Sol', role:'Framer · scope & invariants',         model:'Claude',  dot:'#ff9a5a', st:'idle', unread:0 },
+  { key:'grok',   name:'Vex', role:'Skeptic · blockers & counterexamples',model:'Grok',    dot:'#c9c9d1', st:'idle', unread:0 },
+  { key:'gpt',    name:'Ace', role:'Verifier · evidence & impact audit',  model:'ChatGPT', dot:'#57e3a0', st:'idle', unread:0 },
+];
+const DEFAULT_NAMES = Object.fromEntries(AGENTS.map((a) => [a.key, a.name]));
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}$/;
+try { const saved = JSON.parse(localStorage.getItem('zro.names') || '{}'); for (const a of AGENTS) if (!a.lead && NAME_RE.test(saved[a.key] || '')) a.name = saved[a.key]; } catch (e) { /* storage blocked: keep defaults */ }
+for (const a of AGENTS) if (!a.lead) a.mono = a.name[0].toUpperCase();
+const NM = (k) => AGENTS.find((a) => a.key === k).name;
+Object.assign(AGENTS[0], { status: `Cooking · ${NM('neon')} is drafting` });
+Object.assign(AGENTS[1], { status: 'Up next' }); Object.assign(AGENTS[2], { status: `Waiting on ${NM('neon')}` });
+Object.assign(AGENTS[3], { status: `Waiting on ${NM('claude')}` }); Object.assign(AGENTS[4], { status: `Waiting on ${NM('grok')}` });
+const SEEN = {};
+const THREADS = {
+  zro:[['hero'],
+       ['them',`Yo. I'm Zro. Hand me the job and I'll run the crew: ${NM('neon')} drafts, ${NM('claude')}, ${NM('grok')} and ${NM('gpt')} check it, and you only hear from me when it's your call.`],
+       ['you','Check the new intake form for broken validation.'],
+       ['them',`Say less. ${NM('neon')}'s drafting a fix now. Reviews go ${NM('claude')} → ${NM('grok')} → ${NM('gpt')}, then it lands on your desk.`],
+       ['dm','zro','neon','Fix the intake form validation. Draft a candidate.']],
+  neon:[['crew'],['dm','zro','neon','Fix the intake form validation. Draft a candidate.'],['them',`On it. Drafting a candidate fix now; Zro routes it to ${NM('claude')} when it's ready.`]],
+  claude:[['crew'],['them',`Nothing to review yet. I'll pick it up after ${NM('neon')}.`]],
+  grok:[['crew'],['them',`Standing by for ${NM('claude')}'s verdict.`]],
+  gpt:[['crew'],['them',`Final review opens once ${NM('grok')} passes it.`]],
+};
+const GATE_NAMES = [
+  'Scope Admission','Surface Mapping','Invariant Definition','Actor and Authority Model',
+  'Reachability','Exploit Chain','Local Proof','Falsification and Controls',
+  'Novelty and Duplicate Analysis','Impact and Economics','Reportability','Final QC and Packaging',
+];
+const STAGE_ORDER = ['preflight', 'propose', 'compare', 'draft', 'review_1', 'revise', 'review_2', 'handoff'];
+let ACTIVE_STAGE = '', LEDGER_LINES = [], GATE_STATE = GATE_NAMES.map(() => 'pending'), PROOF_LVL = 'RED', LAST_RECEIPT = '';
+const ROUTE = () => {
+  const idx = STAGE_ORDER.indexOf(ACTIVE_STAGE);
+  const st = (s) => { const i = STAGE_ORDER.indexOf(s); return idx < 0 ? '' : i < idx ? 'done' : i === idx ? 'now' : ''; };
+  return [
+    ['Preflight', 'scope + read-only surface', st('preflight')],
+    ['Parallel C1', `${NM('neon')}, ${NM('claude')}, ${NM('grok')}, ${NM('gpt')} isolated`, st('propose')],
+    ['Sparse C3', 'bounded 4/12 peer exposure', st('compare')],
+    ['Zro Draft', 'digest-bound synthesis', st('draft')],
+    ['Hidden R1', 'concealed votes + detectors', st('review_1')],
+    ['Revision C5', 'bounded D_2 if objected', st('revise')],
+    ['You (C8)', 'human decision authority', st('handoff')],
+  ];
+};
+
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svgNS = 'http://www.w3.org/2000/svg';
+let cur = 'zro', mode = 'delegate', filter = '';
+
+function zroSvg(view) { // reuses the single embedded drawing
+  const s = document.createElementNS(svgNS, 'svg'); s.setAttribute('viewBox', view); s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS(svgNS, 'use'); u.setAttribute('href', '#zro-art'); u.setAttribute('width', '1240'); u.setAttribute('height', '1240');
+  s.append(u); return s;
+}
+function avatar(a) {
+  if (a.key === 'zro') { const d = el('span', 'av'); d.append(zroSvg('300 410 230 230')); return d; }
+  const d = el('span', 'av crew'); d.style.setProperty('--dot', a.dot); d.append(crewSvg(a.key)); return d;
+}
+// crew portraits come from the same rig as Zro (ZRO.figure with a skin), so the art matches the animations
+const HEADS = {};
+function crewSvg(k, view = '60 36 78 78') {
+  const s = document.createElementNS(svgNS, 'svg'); s.setAttribute('viewBox', view); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = HEADS[k] || (HEADS[k] = ZRO.figure({ skin: k, noShadow: true })); return s; // engine markup: constants and numbers only
+}
+const byKey = (k) => AGENTS.find((a) => a.key === k);
+
+function renderAgents() {
+  const list = $('#agents'), strip = $('#strip'); list.replaceChildren(); strip.replaceChildren();
+  const q = filter.trim().toLowerCase();
+  const shown = AGENTS.filter((a) => !q || (a.name + ' ' + a.role + ' ' + a.model).toLowerCase().includes(q));
+  $('#count').textContent = q ? `${shown.length} of ${AGENTS.length} agents` : `${AGENTS.length} agents · your subscriptions`;
+  if (!shown.length) list.append(el('p', 'empty', `No agent matches “${filter}”.`));
+  for (const a of shown) {
+    const b = el('button', 'agent'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(a.key === cur));
+    b.dataset.k = a.key; b.tabIndex = a.key === cur ? 0 : -1;
+    const n = el('span', 'n'); const t = el('b', null, a.name); if (a.lead) t.append(el('span', 'lead', 'LEAD'));
+    n.append(t, el('small', null, a.role));
+    const st = el('span', 'st'); const lv = el('span', 'live ' + (a.st === 'run' ? '' : a.st)); st.append(lv, document.createTextNode(a.status));
+    st.append(el('span', 'model', a.model));
+    b.append(avatar(a), n, a.recv ? el('span', 'recv', 'Receiving…') : a.sub ? el('span', 'subw', '⚡ Sub-agent…') : a.unread ? el('span', 'unread', String(a.unread)) : st);
+    b.addEventListener('click', () => select(a.key));
+    list.append(b);
+  }
+  for (const a of AGENTS) {
+    const b = el('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(a.key === cur));
+    b.append(avatar(a), el('span', null, a.name)); b.addEventListener('click', () => select(a.key)); strip.append(b);
+  }
+}
+function renderThread() {
+  const t = $('#thread'); t.replaceChildren(); const a = byKey(cur);
+  for (const m of THREADS[cur]) {
+    if (m[0] === 'hero') {
+      t.append(heroEl()); continue;
+    }
+    if (m[0] === 'note') { t.append(el('div', 'note', m[1])); continue; }
+    if (m[0] === 'dm') { t.append(dmRow(m[1], m[2], m[3])); continue; }
+    if (m[0] === 'crew') { t.append(crewHero(cur)); continue; }
+    if (m[0] === 'link') { t.append(linkRow(m[1], m[2])); continue; }
+    if (m[0] === 'sub') { t.append(subRow(m[1])); continue; }
+    if (m[0] === 'from') { // a message from another agent, e.g. Zro's brief landing in Neon's thread
+      const row = el('div', 'row them'); row.append(avatar(byKey(m[1])));
+      const b = el('div', 'bub'); const cap = el('small', 'cap', `${byKey(m[1]).name} → ${a.name}`); b.append(cap, document.createTextNode(m[2]));
+      row.append(b); t.append(row); continue;
+    }
+    const row = el('div', 'row ' + m[0]);
+    if (m[0] === 'them') row.append(avatar(a));
+    row.append(el('div', 'bub', m[1])); // text only, never HTML
+    t.append(row);
+  }
+  const list = THREADS[cur], from = Math.max(SEEN[cur] ?? list.length, list.length - 6);
+  for (let i = from; i < list.length; i++) popIn(t.children[i], list[i][0]);
+  SEEN[cur] = list.length;
+  if (cur === 'zro' && pending) t.append(typingEl());
+  t.scrollTop = t.scrollHeight;
+}
+function select(k, focus) {
+  const prev = cur; cur = k;
+  for (const [key, pl] of Object.entries(AP)) key === k ? pl.resume() : pl.pause(); const a = byKey(k); a.unread = 0;
+  $('#cav').replaceChildren(avatar(a));
+  const h = $('#cname'); h.textContent = a.name; if (a.lead) h.append(el('span', 'lead', 'LEAD'));
+  else { const rb = el('button', 'rn'); rb.type = 'button'; rb.title = `Rename ${a.name}`; rb.setAttribute('aria-label', `Rename ${a.name}`); rb.textContent = '✎'; rb.addEventListener('click', () => startRename(a.key)); h.append(rb, el('span', 'prov', `on ${a.model}`)); }
+  $('#intr')?.remove(); const ib = el('button', 'intr', '⚡ Interrupt'); ib.id = 'intr'; ib.type = 'button'; ib.title = `Give ${a.name} a side task for a sub-agent`;
+  ib.addEventListener('click', () => openInterrupt(a.key)); $('.chead .t').after(ib);
+  paintStatus();
+  if (page === 'swarm') $('#crumb').textContent = `Swarm · ${a.name}`;
+  $('#seg').hidden = !a.lead;
+  setMode(a.lead ? mode : 'ask');
+  renderAgents(); renderThread();
+  if (prev !== k) convoFx(AGENTS.findIndex((x) => x.key === k) > AGENTS.findIndex((x) => x.key === prev) ? 1 : -1);
+  if (focus) $('#txt').focus();
+}
+function paintStatus() {
+  const a = byKey(cur);
+  $('#cstatus').replaceChildren(el('span', 'live ' + (a.st === 'run' ? '' : a.st)), document.createTextNode(`${a.status} · ${a.role}`));
+}
+function setMode(m) {
+  if (byKey(cur).lead) mode = m;
+  document.querySelectorAll('#seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
+  const a = byKey(cur), txt = $('#txt');
+  txt.placeholder = a.lead
+    ? (m === 'antigravity' ? '⚡ AntiGravity TURBO: give Zro a repo path & goal — full autonomous tool access…'
+      : m === 'hunt' ? 'Point Zro at a repo path or target to bug-hunt (Anti Convergence)…'
+      : m === 'delegate' ? 'Tell Zro what you want done…'
+      : 'Ask Zro anything…')
+    : `Message ${a.name} directly…`;
+  $('#hint').textContent = a.lead
+    ? (m === 'antigravity'
+      ? '⚡ AntiGravity TURBO: full autonomous tool access (read/edit/shell/fuzz) inside target repo, routed by Jev with Anti Convergence receipts.'
+      : m === 'hunt'
+      ? 'Bug Hunt: parallel isolated proposals, 33% sparse exposure, security surface scan, concealed review, 12 proof gates & receipt. Enter to send.'
+      : m === 'delegate'
+      ? `Async parallel swarm: all 4 crew form isolated proposals, compare sparsely, then run concealed review. Include a path to map it first.`
+      : 'Just a question. Nothing gets routed. Enter to send.')
+    : `Direct line to ${a.name}. It won't change Zro's plan unless you hand off.`;
+}
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2200); }
+
+// composer
+const txt = $('#txt'), send = $('#send');
+function grow() { txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, 160) + 'px'; send.disabled = !txt.value.trim(); }
+txt.addEventListener('input', grow);
+txt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#form').requestSubmit(); } });
+$('#form').addEventListener('submit', (e) => {
+  e.preventDefault(); const v = txt.value.trim(); if (!v) return;
+  txt.value = ''; grow();
+  if (busy) { toast(LIVE ? 'The crew is on a job. One at a time.' : 'Zro is on it. One job at a time in the preview.'); txt.value = v; grow(); return; }
+  if (LIVE) { liveRun(cur, byKey(cur).lead ? mode : 'ask', v); return; }
+  if (cur === 'zro') { runFlow(v, mode); return; }
+  THREADS[cur].push(['you', v], ['note', 'Preview — not sent anywhere']); renderThread(); toast('Preview only · nothing was sent');
+});
+document.querySelectorAll('#seg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.m)));
+
+// search
+$('#search').addEventListener('input', (e) => { filter = e.target.value; renderAgents(); });
+$('#search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; filter = ''; renderAgents(); e.target.blur(); } if (e.key === 'Enter') { const f = $('#agents .agent'); if (f) select(f.dataset.k, true); } });
+
+// agent list keyboard (roving tabs)
+$('#agents').addEventListener('keydown', (e) => {
+  const items = [...document.querySelectorAll('#agents .agent')]; const i = items.indexOf(document.activeElement); if (i < 0) return;
+  const j = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key]; if (j == null) return;
+  e.preventDefault(); const n = items[(j + items.length) % items.length]; select(n.dataset.k); $(`#agents .agent[data-k="${n.dataset.k}"]`).focus();
+});
+
+// drawer
+function drawer(open) {
+  const d = $('#drawer'); d.classList.toggle('open', open); d.setAttribute('aria-hidden', String(!open));
+  $('#innerBtn').setAttribute('aria-expanded', String(open)); if (open) $('#closeDrawer').focus();
+}
+$('#innerBtn').addEventListener('click', () => drawer(!$('#drawer').classList.contains('open')));
+$('#closeDrawer').addEventListener('click', () => { drawer(false); $('#innerBtn').focus(); });
+function renderRoute() { $('#route').replaceChildren(); for (const [n, s, c] of ROUTE()) { const li = el('li', c); li.append(el('span', 'pt'), el('span', null, n), el('small', null, s)); $('#route').append(li); } }
+function renderGates() {
+  const g = $('#gates'); g.replaceChildren();
+  let passed = 0;
+  for (let i = 0; i < GATE_NAMES.length; i++) {
+    const st = GATE_STATE[i] || 'pending';
+    if (st === 'passed') passed++;
+    const dot = el('i', st === 'passed' ? 'ok' : st === 'active' ? 'now' : '');
+    dot.title = `${i + 1}. ${GATE_NAMES[i]} — ${st}`;
+    g.append(dot);
+  }
+  const meta = $('#gatesMeta');
+  if (meta) meta.textContent = `${passed} of ${GATE_NAMES.length} passed · proof: ${PROOF_LVL}`;
+}
+function renderLedger() {
+  const lines = LEDGER_LINES.slice(-8);
+  if (!lines.length) {
+    $('#lcd').textContent = `#0 ready · Anti Convergence (${NM('neon')}/${NM('claude')}/${NM('grok')}/${NM('gpt')})\nproof: ${PROOF_LVL}   mode: ${mode}`;
+    return;
+  }
+  const tail = `proof: ${PROOF_LVL}` + (LAST_RECEIPT ? `   rcpt: ${LAST_RECEIPT.slice(0, 12)}` : '');
+  $('#lcd').textContent = [...lines, tail].join('\n');
+}
+function resetInnerWorkings() {
+  ACTIVE_STAGE = 'preflight'; LEDGER_LINES = []; GATE_STATE = GATE_NAMES.map(() => 'pending'); PROOF_LVL = 'RED'; LAST_RECEIPT = '';
+  renderRoute(); renderGates(); renderLedger();
+}
+renderRoute();
+renderGates();
+renderLedger();
+
+// get started
+$('#hideStart').addEventListener('click', () => { $('#start').hidden = true; toast('Get started hidden'); });
+$('#stepSend').addEventListener('click', () => { select('zro', true); });
+$('#search').addEventListener('focus', () => go('swarm'));
+
+// global shortcuts: / search · Alt+1..5 switch agent · Esc close drawer
+document.addEventListener('keydown', (e) => {
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (e.key === '/' && !typing) { e.preventDefault(); $('#search').focus(); }
+  if (e.altKey && /^[1-5]$/.test(e.key)) { e.preventDefault(); go('swarm'); select(AGENTS[+e.key - 1].key, true); }
+  if (e.key === 'Escape' && $('.isheet')) { $('.isheet').remove(); return; }
+  if (e.key === 'Escape' && $('#drawer').classList.contains('open')) { drawer(false); $('#innerBtn').focus(); }
+});
+
+// ---- pixel-cloud sky: drawn once per resize, no animation loop ----
+(() => {
+  const c = $('#sky');
+  const B = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+  const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
+  const sm = (t) => t * t * (3 - 2 * t);
+  function noise(x, y) { const xi = Math.floor(x), yi = Math.floor(y), xf = sm(x - xi), yf = sm(y - yi);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c2 = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * xf + (c2 - a) * yf + (a - b - c2 + d) * xf * yf; }
+  function fbm(x, y) { let v = 0, a = .5, f = 1; for (let o = 0; o < 5; o++) { v += a * noise(x * f, y * f); f *= 2.03; a *= .5; } return v; }
+  const mix = (p, q, t) => p.map((v, i) => Math.round(v + (q[i] - v) * t));
+  function paint(c, ox, oy, w, h, tint) {
+    const ctx = c.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight, cell = W < 760 ? 4 : 5;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#566b70'; ctx.fillRect(0, 0, w, h);
+    const field = (gx, gy) => { const by = gy * cell / H, bx = gx * cell / W;
+      return .55 * fbm(gx * .028, gy * .042) + .45 * fbm(gx * .010 + 9, gy * .014 + 4) + (by - .58) * 1.15 + (bx < .35 ? .06 : 0); };
+    const rows = Math.ceil(H / cell);
+    for (let gy = Math.floor(oy / cell); gy <= Math.ceil((oy + h) / cell); gy++) {
+      const ty = Math.max(0, Math.min(1, gy / rows)), sky = ty < .5 ? mix([128,152,156], [150,172,172], ty * 2) : mix([150,172,172], [118,142,146], (ty - .5) * 2);
+      for (let gx = Math.floor(ox / cell); gx <= Math.ceil((ox + w) / cell); gx++) {
+        const v = field(gx, gy), b = B[(gy & 3) * 4 + (gx & 3)] / 16 - .5, j = (hash(gx, gy) - .5) * 10;
+        let col;
+        if (v + b * .14 > .43) {
+          const lit = field(gx, gy - 3) < v - .015 ? 1 : 0, depth = Math.min(1, (v - .43) * 3.2);
+          col = mix(mix([168,166,138], [236,221,180], depth), [246,236,204], lit * .5);
+        } else col = sky;
+        ctx.fillStyle = `rgb(${col[0] + j},${col[1] + j},${col[2] + j})`;
+        ctx.fillRect(gx * cell - ox + .6, gy * cell - oy + .6, cell - 1.3, cell - 1.3);
+      }
+    }
+    if (tint) { ctx.fillStyle = tint; ctx.fillRect(0, 0, w, h); }
+  }
+  function draw() {
+    paint(c, 0, 0, innerWidth, innerHeight);
+    const inner = document.getElementById('skyIn');
+    if (getComputedStyle(inner).display !== 'none') { const r = inner.getBoundingClientRect(); paint(inner, r.left, r.top, r.width, r.height, 'rgba(255,255,255,.07)'); }
+  }
+  let t; draw(); addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 160); });
+})();
+
+/*__ZRO_ANIM__*/
+
+// one big sprite for the hero sticker, one mini sprite for the typing row; both stay mounted so animation never restarts on re-render
+const MOODS = [['rest', 'Chillin'], ['work', 'Working'], ['ponder', 'Pondering'], ['talk', 'Delegating'], ['wave', 'Hi']];
+const STATUS = { rest: 'Chillin · ready for a job', wave: 'Saying hi', work: 'Working', ponder: 'Pondering', talk: 'Talking to the crew' };
+let pending = null, busy = false, heroNode, typingNode, TP;
+function heroEl() {
+  if (heroNode) return heroNode;
+  const h = el('div', 'hero'), s = el('div', 'sticker'); s.tabIndex = 0; s.setAttribute('role', 'button'); s.title = 'Poke Zro'; s.setAttribute('aria-label', 'Poke Zro');
+  const big = ZRO.sprite('12 2 188 190', 'Zro, animated'); big.classList.add('zs'); s.append(big);
+  const tx = el('div'), h2 = el('h2', null, 'Your swarm.\nZro runs it.'); h2.style.whiteSpace = 'pre-line';
+  const moods = el('div', 'moods'); moods.setAttribute('role', 'group'); moods.setAttribute('aria-label', 'Preview Zro animations');
+  for (const [k, label] of MOODS) {
+    const b = el('button', null, label); b.type = 'button'; b.dataset.mood = k; b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => { if (!busy) ZRO.play(k, k === 'talk' ? { mono: 'N', dot: '#62d6ff' } : k === 'wave' ? { loops: 3, then: { state: 'rest' } } : {}); });
+    moods.append(b);
+  }
+  const shuffle = el('button', null, '🎲 Surprise me'); shuffle.type = 'button';
+  shuffle.addEventListener('click', () => { if (busy) return; const all = ZRO.list().filter((m) => m.cat !== 'core'); const m = all[Math.floor(Math.random() * all.length)]; ZRO.play(m.name, { loops: 2, then: { state: 'rest' } }); toast(`${m.label} · ${ZRO.list().length} moods`); });
+  const gal = el('a', null, `All ${ZRO.list().length} moods →`); gal.href = 'zro-gallery.html'; gal.target = '_blank'; gal.rel = 'noopener'; gal.className = 'galLink';
+  moods.append(shuffle, gal);
+  tx.append(h2, el('p', null, 'Bring the AI subscriptions you already pay for. Zro turns them into a crew that plans, drafts and double-checks your work. Free.'), moods);
+  h.append(s, tx); heroNode = h; return h;
+}
+function typingEl() {
+  if (!typingNode) {
+    const row = el('div', 'row them typing'); row.append(avatar(byKey('zro')));
+    const b = el('div', 'bub'), m = el('div', 'mini'); m.append(ZRO.sprite('30 4 170 186', 'Zro at work'));
+    TP = ZRO.player(); const cm = TP.sprite('30 4 170 186', 'Crew at work'); cm.classList.add('cm'); m.append(cm);
+    const txtBox = el('div'); txtBox.append(el('b'), el('small')); b.append(m, txtBox); row.append(b);
+    row.setAttribute('aria-live', 'polite'); typingNode = row;
+  }
+  const ag = pending.agent && pending.agent !== 'zro' ? pending.agent : null, mini = typingNode.querySelector('.mini');
+  mini.classList.toggle('crewOn', !!ag); typingNode.firstChild.replaceWith(avatar(byKey(ag || 'zro')));
+  if (ag) { mini.style.setProperty('--dot', byKey(ag).dot); if (TP.skin !== ag || TP.state !== AP[ag]?.state) { TP.setSkin(ag); TP.play(AP[ag]?.state || 'work'); } }
+  const [bEl, sEl] = typingNode.querySelectorAll('.bub > div:last-child > *');
+  bEl.textContent = pending.label; const d = el('span', 'dots'); d.append(el('i'), el('i'), el('i')); bEl.append(d);
+  sEl.textContent = pending.sub || '';
+  return typingNode;
+}
+ZRO.onChange((st) => {
+  document.querySelectorAll('.moods button').forEach((b) => { if (b.dataset.mood) b.setAttribute('aria-pressed', String(b.dataset.mood === st)); b.disabled = busy; });
+  const z = byKey('zro'); z.status = STATUS[st] || (pending ? pending.label : `${ZRO.states[st]?.label || 'Vibing'}`); z.st = st === 'rest' ? 'idle' : 'run';
+  if (pending && cur === 'zro') typingEl();
+  renderAgents(); if (cur === 'zro') paintStatus();
+});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function ping(key, on) {
+  const a = byKey(key); a.recv = on; renderAgents();
+  if (on) document.querySelectorAll(`#agents .agent[data-k="${key}"], #strip button:nth-child(${AGENTS.indexOf(a) + 1})`).forEach((n) => n.classList.add('ping'));
+}
+async function runFlow(task, how) {
+  busy = true; const neon = byKey('neon'); const t0 = performance.now(); track({ type: 'start', how, text: task }, 'zro');
+  THREADS.zro.push(['you', task]);
+  pending = { label: 'Zro is pondering', sub: how === 'delegate' ? 'Breaking the job into steps' : 'Thinking it over' };
+  ZRO.play('ponder'); renderThread();
+  await wait(2200);
+  if (how === 'delegate') {
+    pending = { label: `Zro → ${neon.name}`, sub: 'Handing off: draft a candidate' };
+    ZRO.play('talk', { mono: neon.mono, dot: neon.dot }); ping('neon', true); renderThread();
+    dm('zro', 'neon', task); crewP('neon').play(anim('typing-fast', 'work'), { loops: 6, then: { state: 'rest' } }); THREADS.neon.push(['them', `Got it from Zro. Drafting now.`]);
+    await wait(2400);
+    ping('neon', false); neon.unread = (cur === 'neon' ? 0 : neon.unread + 1);
+  }
+  pending = { label: 'Zro is working', sub: how === 'delegate' ? `Lining up ${NM('claude')} → ${NM('grok')} → ${NM('gpt')}` : 'Writing it up' };
+  ZRO.play('work'); renderThread();
+  await wait(2600);
+  pending = null;
+  THREADS.zro.push(['them', how === 'delegate'
+    ? `Locked in. ${NM('neon')}'s drafting it, then ${NM('claude')}, ${NM('grok')} and ${NM('gpt')} check it in that order. I'll tap you when it's your call.`
+    : "Say less. In the real build this answer comes straight from your connected model."], ['note', 'Preview — nothing was sent']);
+  track({ type: 'done', secs: +((performance.now() - t0) / 1000).toFixed(1) }, 'zro');
+  busy = false; ZRO.play('rest'); renderThread(); pullBack('zro', false);
+}
+
+// ---------------- live mode: talk to the real CLIs through zro_server.py ----------------
+const TOKEN = document.querySelector('meta[name="zro-token"]')?.content || '';
+const LIVE = !!TOKEN;
+const anim = (name, fb = 'work') => (ZRO.states[name] ? name : fb);
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'X-Zro-Token': TOKEN, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error(`${path} → HTTP ${r.status}`);
+  return r;
+}
+function setAgentStatus(key, status, st) { const a = byKey(key); a.status = status; if (st) a.st = st; }
+async function liveRun(agentKey, how, text) {
+  busy = true; send.disabled = true;
+  const isZro = agentKey === 'zro';
+  THREADS[agentKey].push(['you', text]);
+  pending = { label: isZro ? 'Zro is pondering' : `${byKey(agentKey).name} is thinking`, sub: '' };
+  if (isZro) { ZRO.play('ponder'); if (how !== 'ask') resetInnerWorkings(); }
+  renderThread();
+  const pinged = new Set(); track({ type: 'start', how, text }, agentKey);
+  const handle = (ev) => {
+    track(ev, agentKey);
+    if (ev.type === 'status') {
+      pending = { label: ev.label, sub: ev.sub || '', agent: ev.agent };
+      if (ev.agent !== 'zro') crewP(ev.agent).play(anim(['scanning', 'whiteboard'].includes(ev.anim) ? ev.anim : ev.agent === 'neon' && isZro ? 'typing-fast' : isZro ? 'reviewing' : 'ponder', 'work'));
+      if (ev.anim === 'scanning' || ev.anim === 'whiteboard') mapProgress(ev);
+      if (isZro && ev.anim === 'reviewing') dm('zro', ev.agent, `Review ${NM('neon')}'s draft`);
+      if (ev.agent !== 'zro') { setAgentStatus(ev.agent, ev.label, 'run'); if (!pinged.has(ev.agent)) { pinged.add(ev.agent); ping(ev.agent, true); setTimeout(() => ping(ev.agent, false), 1800); } }
+      if (isZro) ev.anim === 'talk' ? ZRO.play('talk', { mono: byKey(ev.target).mono, dot: byKey(ev.target).dot }) : ZRO.play(anim(ev.anim, ev.fallback || 'work'));
+    } else if (ev.type === 'handoff') {
+      dm(ev.from, ev.to, ev.text, { skipTo: true });
+      THREADS[ev.to].push(['from', ev.from, ev.text]); if (cur !== ev.to) byKey(ev.to).unread++;
+    } else if (ev.type === 'agent_note') {
+      const a = byKey(ev.agent); THREADS[ev.agent].push(['them', ev.text]); if (cur !== ev.agent) a.unread++;
+      crewP(ev.agent).play(anim(ev.verdict ? (ev.verdict === 'pass' ? 'approving' : 'requesting-changes') : 'shipping', 'wave'), { loops: 2, then: { state: 'rest' } });
+      setAgentStatus(ev.agent, ev.verdict ? (ev.verdict === 'pass' ? 'Passed it' : 'Asked for changes') : 'Draft done', 'idle');
+      if (isZro) dm(ev.agent, 'zro', ev.verdict ? `${ev.verdict.toUpperCase()} · ${ev.text.replace(/^\W*(pass|revise)\W*/i, '')}` : `Draft's ready · ${ev.text}`, { skipFrom: true });
+      if (isZro && ev.verdict) ZRO.play(ev.verdict === 'pass' ? anim('nodding', 'work') : anim('requesting-changes', 'work'), { loops: 1, then: { state: anim('waiting-on-agent', 'work') } });
+    } else if (ev.type === 'message') {
+      THREADS[ev.agent].push(['them', ev.text]);
+      if (ev.agent !== 'zro') crewP(ev.agent).play(anim('wink', 'wave'), { loops: 1, then: { state: 'rest' } });
+      if (ev.model) THREADS[ev.agent].push(['note', `via ${ev.model}`]);
+    } else if (ev.type === 'error') {
+      THREADS[agentKey].push(['note', `⚠ ${ev.text}`]); toast(ev.text.slice(0, 90));
+      for (const k of Object.keys(AP)) if (AP[k].state !== 'rest') AP[k].play(anim('error', 'rest'), { loops: 1, then: { state: 'rest' } });
+      if (isZro) ZRO.play(/429|rate.?limit|usage limit/i.test(ev.text) ? anim('rate-limited', 'rest') : /sign in|login/i.test(ev.text) ? anim('offline', 'rest') : anim('error', 'rest'), { loops: 2, then: { state: 'rest' } });
+      failed = true;
+    } else if (ev.type === 'done') {
+      THREADS[agentKey].push(['note', `Done in ${ev.secs}s`]);
+    } else extraEvent(ev, agentKey);
+    renderAgents(); if (cur === 'zro' || cur === agentKey) paintStatus(); renderThread(); scrollStatus();
+  };
+  let failed = false;
+  try {
+    const r = await api('/api/run', { agent: agentKey, mode: how, text, names: Object.fromEntries(AGENTS.filter((a) => !a.lead).map((a) => [a.key, a.name])) });
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf('\n\n')) >= 0) { const chunk = buf.slice(0, i); buf = buf.slice(i + 2); const line = chunk.split('\n').find((l) => l.startsWith('data: ')); if (line) handle(JSON.parse(line.slice(6))); }
+    }
+  } catch (e) { handle({ type: 'error', text: `Lost the server: ${e.message}` }); }
+  pending = null; busy = false; grow();
+  for (const a of AGENTS) if (!a.lead && a.st === 'run') setAgentStatus(a.key, 'Idle', 'idle');
+  if (isZro && !failed) ZRO.play(anim('celebrating', 'rest'), ZRO.states.celebrating ? { loops: 1, then: { state: 'rest' } } : {});
+  pullBack(agentKey, failed);
+  renderAgents(); renderThread();
+}
+async function initLive() {
+  if (!LIVE) return;
+  $('#notice').textContent = 'Live · runs on your signed-in AI CLIs';
+  for (const a of AGENTS) if (!a.lead) { THREADS[a.key] = [['crew'], ['note', `Direct line to ${a.name}`]]; setAgentStatus(a.key, 'Idle', 'idle'); a.unread = 0; }
+  THREADS.zro = [['hero'], ['them', `Yo. I'm Zro. Hand me a Delegate or Bug Hunt job and I'll run the crew in parallel with Anti Convergence: ${NM('neon')} (Builder), ${NM('claude')} (Framer), ${NM('grok')} (Skeptic), and ${NM('gpt')} (Verifier) form isolated proposals, compare sparsely, run concealed review, and hand you a receipted result.`]];
+  try {
+    const p = await (await api('/api/providers')).json(); PROV = p;
+    try { JEV = await (await api('/api/jev')).json(); } catch (e) { /* ignore */ }
+    if (page === 'subs') renderPage('subs');
+    for (const [k, v] of Object.entries(p.agents)) { const a = byKey(k); a.via = v.via; if (!v.installed) setAgentStatus(k, 'CLI not installed', 'idle'); }
+    byKey('zro').model = `Lead brain: ${p.lead_via}`;
+    const n = Object.values(p.agents).filter((v) => v.installed).length;
+    const chip = $('#liveChip'); chip.title = Object.values(p.agents).map((v) => `${v.name}: ${v.via}${v.installed ? '' : ' (missing)'}`).join('\n');
+    chip.lastChild.textContent = p.fake ? 'Live · fake CLIs' : `Live · ${n} CLIs`;
+  } catch (e) { toast('Could not reach the Zro server'); }
+  select(cur);
+}
+
+
+// ======================= pages · page transition · click animations =======================
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const PAGES = ['swarm', 'subs', 'usage', 'maps', 'contracts', 'activity', 'apps', 'scroll', 'vault', 'docs', 'billing'];
+const PAGE_INFO = {
+  subs: ['Subscriptions', 'The AI accounts your crew runs on. Each agent is that vendor’s own CLI, signed in on this machine.', 'scanning'],
+  usage: ['Usage', 'What the crew did in this tab. Resets when you reload.', 'crunching-numbers'],
+  activity: ['Activity', 'Every handoff, draft, review and answer, newest first.', 'writing-notes'],
+  apps: ['Moods', `${ZRO.list().length} moods, and the whole crew can do every one. Pick a bot, tap a mood.`, 'vibing'],
+  docs: ['Docs', 'How Zro runs a job, on one screen.', 'reading-docs'],
+  billing: ['Billing', 'Zro is free. You only pay the providers you already use.', 'peace'],
+  maps: ['Maps', `When the crew reviews a codebase, ${NM('neon')} draws a map of what's done. Tap any region to zoom in.`, 'scanning', 'neon'],
+  contracts: ['Contracts & Fuzzing', 'GPU & hardware detection, Foundry fuzzing, invariants, and static smart contract auditing.', 'scanning', 'grok'],
+  scroll: ['Scroll break', 'Doom scroll X, TikTok, Reels and Shorts while the crew works. Zro pulls you back when your answer lands.', 'selfie'],
+  vault: ['Obsidian vault', 'Jobs, maps and crew notes land in your vault as real Obsidian notes, and Zro can read your notes for context.', 'reading-docs'],
+};
+let page = 'swarm', paging = false, PROV = null, JEV = null, checking = false, appsP = null;
+const PG = {};
+const STATS = { jobs: 0, secs: 0, errors: 0, calls: {}, time: {} };
+for (const a of AGENTS) { STATS.calls[a.key] = 0; STATS.time[a.key] = 0; }
+const ACT = [], lastAt = {};
+const nm = (k) => (k === 'you' ? 'You' : byKey(k)?.name || k);
+const fmtS = (s) => (s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`);
+const hash2 = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
+
+function act(who, text, kind = '') {
+  ACT.unshift({ t: new Date(), who, text, kind }); ACT.length = Math.min(ACT.length, 200);
+  if (page === 'activity') renderPage('activity');
+}
+function track(ev, jobAgent) {
+  const now = performance.now();
+  const took = (k) => { if (lastAt[k]) STATS.time[k] += (now - lastAt[k]) / 1000; lastAt[k] = 0; };
+  if (ev.type === 'start') { STATS.jobs++; const verb = ev.how === 'antigravity' ? '⚡ AntiGravity TURBO with' : ev.how === 'hunt' ? 'Bug-hunting with' : ev.how === 'delegate' ? 'Delegated to' : 'Asked'; act('you', `${verb} ${nm(jobAgent)}: “${ev.text.slice(0, 120)}”`, 'you'); }
+  else if (ev.type === 'status') { took(ev.agent); lastAt[ev.agent] = now; }
+  else if (ev.type === 'handoff') { STATS.calls[ev.from]++; took(ev.from); }
+  else if (ev.type === 'agent_note') { STATS.calls[ev.agent]++; took(ev.agent); }
+  else if (ev.type === 'message') { STATS.calls[ev.agent]++; took(ev.agent); act(ev.agent, ev.text.replace(/\s+/g, ' ').slice(0, 140), 'reply'); }
+  else if (ev.type === 'error') { STATS.errors++; act(jobAgent, ev.text, 'error'); }
+  else if (ev.type === 'done') { STATS.secs += ev.secs; act(jobAgent, `Done in ${ev.secs}s`, 'done'); }
+  if (page === 'usage') renderPage('usage');
+}
+
+// ---- page shells: glass header with Zro doing a page-specific mood ----
+function makePages() {
+  const screen = $('.screen');
+  for (const [k, [title, sub, mood, skin]] of Object.entries(PAGE_INFO)) {
+    const root = el('div', 'page'); root.id = 'pg-' + k; root.hidden = true;
+    const pg = el('div', 'pg'), head = el('header', 'card pghead'), z = el('div', 'pgz'), zp = ZRO.player(skin || 'zro');
+    z.tabIndex = 0; z.setAttribute('role', 'button'); z.setAttribute('aria-label', 'Poke Zro'); z.title = 'Poke Zro';
+    z.append(zp.sprite('12 2 188 190', `Zro, ${title}`)); zp.play(anim(mood, 'rest')); zp.pause();
+    const tx = el('div'); tx.append(el('h1', null, title), el('p', null, sub));
+    const actBox = el('div', 'act'); head.append(z, tx, actBox);
+    const body = el('div', 'pgbody'); pg.append(head, body); root.append(pg);
+    screen.insertBefore(root, $('#drawer'));
+    PG[k] = { root, body, act: actBox, zp, mood: anim(mood, 'rest') };
+  }
+}
+function renderPage(k) {
+  const P = PG[k]; if (!P) return;
+  P.body.replaceChildren(); P.act.replaceChildren();
+  ({ subs: pageSubs, usage: pageUsage, activity: pageActivity, apps: pageApps, docs: pageDocs, billing: pageBilling, maps: pageMaps, contracts: pageContracts, vault: pageVault, scroll: pageScroll })[k](P.body, P);
+}
+function button(label, cls, fn) { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', fn); return b; }
+
+function pageSubs(b, P) {
+  const chk = button(checking ? 'Checking…' : 'Check sign-ins', 'btn', checkSignins);
+  chk.disabled = checking || !LIVE; chk.title = 'Sends a tiny test prompt to each CLI (uses a little quota)';
+  P.act.append(chk);
+  const cards = el('div', 'cards');
+  for (const a of AGENTS.filter((x) => !x.lead)) {
+    const v = PROV?.agents?.[a.key], c = el('div', 'card pcard'), who = el('div', 'who'), n = el('div');
+    n.append(el('b', null, a.name), el('small', null, v ? `${v.via} · ${v.cli}` : `${a.model}`));
+    who.append(avatar(a), n);
+    let pill;
+    if (!LIVE) pill = el('span', 'pill', 'Preview');
+    else if (!v) pill = el('span', 'pill', 'Loading…');
+    else if (!v.installed) pill = el('span', 'pill bad', 'CLI not installed');
+    else if (checking) pill = el('span', 'pill run', 'Checking…');
+    else if (v.ok === true) pill = el('span', 'pill ok', `Signed in · answered in ${v.secs}s`);
+    else if (v.ok === false) pill = el('span', 'pill bad', 'Needs attention');
+    else pill = el('span', 'pill', 'Installed · not checked yet');
+    c.append(who, pill);
+    if (v?.model && v.ok) c.append(el('p', 'kv', `Model: ${v.model}`));
+    if (v?.error) c.append(el('p', 'kv err', v.error));
+    cards.append(c);
+  }
+  const lead = el('p', 'kv'); lead.append('Zro’s own brain: ', el('b', null, PROV ? PROV.lead_via : 'Claude Code CLI'), ' · switch it with ZRO_LEAD=claude|grok|neon|gpt');
+  const jevCard = el('section', 'card pcard');
+  const jHead = el('div', 'who');
+  const jInfo = el('div');
+  jInfo.append(el('b', null, 'Jev · AI Command & Message Router'), el('small', null, `Vercel AI Gateway · ${JEV?.model || 'openai/gpt-4o-mini'}`));
+  const jPill = el('span', 'pill ' + (JEV?.enabled ? 'ok' : ''), !LIVE ? 'Preview' : JEV?.enabled ? `Active (${JEV.key_masked})` : JEV?.configured ? 'Paused' : 'No key');
+  jHead.append(jInfo, jPill);
+  jevCard.append(jHead, el('p', 'kv', 'Jev inspects incoming commands & messages first, picks the optimal mode/topology, and dispatches tailored directives to Nyx, Sol, Vex and Ace.'));
+  if (LIVE) {
+    const jRow = el('div', 'row2'); jRow.style.gap = '8px'; jRow.style.marginTop = '8px';
+    jRow.append(
+      button('Test Jev (Vercel AI)', 'btn', async () => {
+        try {
+          const r = await (await api('/api/jev/check', {})).json();
+          toast(r.ok ? `Jev online (${r.model} · ${r.secs}s)` : `Jev error: ${r.error}`);
+        } catch (e) { toast('Jev check failed: ' + e.message); }
+      }),
+      button(JEV?.enabled ? 'Disable Jev' : 'Enable Jev', 'btn alt', async () => {
+        try {
+          JEV = await (await api('/api/jev/config', { enabled: !JEV?.enabled })).json();
+          renderPage('subs');
+          toast(JEV.enabled ? 'Jev routing enabled' : 'Jev routing paused');
+        } catch (e) { toast('Could not update Jev: ' + e.message); }
+      })
+    );
+    jevCard.append(jRow);
+  }
+  b.append(cards, jevCard, lead);
+  if (!LIVE) b.append(el('p', 'kv', 'This is the offline preview. Run python3 zro_server.py to connect the CLIs signed in on this machine.'));
+}
+async function checkSignins() {
+  if (checking || !LIVE) return;
+  checking = true; renderPage('subs'); PG.subs.zp.play(anim('checklist', 'scanning'));
+  try {
+    const p = await (await api('/api/providers/check', {})).json(); PROV = p;
+    const all = Object.values(p.agents).every((v) => v.ok);
+    PG.subs.zp.play(all ? anim('approving', 'rest') : anim('facepalm', 'rest'), { loops: 2, then: { state: PG.subs.mood } });
+    toast(all ? 'All 4 CLIs are signed in' : 'Some CLIs need attention');
+    act('zro', all ? 'Sign-in check: all 4 CLIs answered' : 'Sign-in check: some CLIs need attention', all ? 'pass' : 'error');
+  } catch (e) { toast('Check failed: ' + e.message); PG.subs.zp.play(PG.subs.mood); }
+  checking = false; renderPage('subs');
+}
+function pageUsage(b) {
+  const calls = Object.values(STATS.calls).reduce((x, y) => x + y, 0), tiles = el('div', 'tiles');
+  for (const [v, l] of [[STATS.jobs, 'Jobs'], [calls, 'Model calls'], [fmtS(STATS.secs), 'Crew time'], [STATS.errors, 'Errors']]) {
+    const t = el('div', 'card tile'); t.append(el('b', null, String(v)), el('span', null, l)); tiles.append(t);
+  }
+  const bars = el('div', 'card bars'); bars.append(el('p', 'lbl', 'Calls by agent'));
+  const max = Math.max(1, ...Object.values(STATS.calls));
+  for (const a of AGENTS) {
+    const r = el('div', 'bar'), tr = el('div', 'tr'), f = el('i'), n = STATS.calls[a.key];
+    f.style.setProperty('--dot', a.dot || 'var(--gold)'); f.style.width = (n / max * 100) + '%'; tr.append(f);
+    r.append(el('span', null, a.name), tr, el('small', null, n ? `${n} · ${(STATS.time[a.key] / n).toFixed(1)}s avg` : '—'));
+    bars.append(r);
+  }
+  b.append(tiles, bars, el('p', 'kv', 'Counts the CLI calls made from this tab. Your providers’ own plan limits still apply.'));
+}
+function pageActivity(b) {
+  if (!ACT.length) {
+    const e = el('div', 'card empty-st'); e.append(el('p', null, 'Nothing yet. Every handoff, draft and review shows up here.'), button('Hand Zro a job', 'btn', () => go('swarm')));
+    b.append(e); return;
+  }
+  const ol = el('ol', 'card feed');
+  for (const x of ACT) {
+    const li = el('li', x.kind), who = x.who === 'you' ? el('span', 'mono you', 'YOU') : avatar(byKey(x.who));
+    li.append(el('time', null, x.t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })), who, el('span', 'tx', x.text));
+    ol.append(li);
+  }
+  b.append(ol);
+}
+function pageApps(b, P) {
+  const gal = el('a', 'btn alt', 'Open full gallery'); gal.href = 'zro-gallery.html'; gal.target = '_blank'; gal.rel = 'noopener';
+  P.act.append(gal);
+  if (P.node) { b.append(P.node); return; }
+  let sel = 'rest', catSel = 'all';
+  const wrap = el('div', 'studio'), left = el('div', 'card prev'), st = el('div', 'sticker big');
+  st.tabIndex = 0; st.setAttribute('role', 'button'); st.setAttribute('aria-label', 'Poke Zro'); st.title = 'Poke Zro';
+  appsP = ZRO.player(); st.append(appsP.sprite('12 2 188 190', 'Mood preview')); appsP.play('rest');
+  const nameEl = el('h2', null, ZRO.states.rest.label), catEl = el('p', 'kv', 'core');
+  const use = button('Make it Zro’s vibe', 'btn', () => { if (busy) return toast('Zro is on a job. Try after.'); ZRO.play(sel); toast(`Zro's vibe: ${nameEl.textContent}`); act('you', `Set Zro's vibe to ${nameEl.textContent}`); });
+  const pick = el('div', 'seg skinpick');
+  for (const a of AGENTS) { const b2 = button(a.name, null, () => { appsP.setSkin(a.key); pick.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b2))); use.hidden = a.key !== 'zro'; }); b2.setAttribute('aria-pressed', String(a.key === 'zro')); pick.append(b2); }
+  left.append(pick, st, nameEl, catEl, use);
+  const right = el('div', 'card mpick'), cats = el('div', 'seg'), grid = el('div', 'mgrid');
+  const show = (m) => { sel = m.name; appsP.play(m.name); nameEl.textContent = m.label; catEl.textContent = `${m.cat} · ${m.fps} fps`; };
+  const fill = () => {
+    grid.replaceChildren();
+    for (const m of ZRO.list().filter((m) => catSel === 'all' || m.cat === catSel)) {
+      const bt = button(m.label, null, () => { show(m); grid.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === bt))); });
+      bt.setAttribute('aria-pressed', String(m.name === sel)); grid.append(bt);
+    }
+  };
+  for (const c of ['all', ...new Set(ZRO.list().map((m) => m.cat))]) {
+    const cb = button(c[0].toUpperCase() + c.slice(1), null, () => { catSel = c; cats.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.c === c))); fill(); });
+    cb.dataset.c = c; cb.setAttribute('aria-pressed', String(c === catSel)); cats.append(cb);
+  }
+  fill(); right.append(cats, grid); wrap.append(left, right);
+  P.node = wrap; b.append(wrap);
+}
+function pageDocs(b) {
+  const sec = (h, ...kids) => { const d = el('section', 'card doc'); d.append(el('h2', null, h), ...kids); return d; };
+  const ul = (...items) => { const u = el('ul'); for (const t of items) u.append(el('li', null, t)); return u; };
+  b.append(
+    sec('Delegate', el('p', null, `Zro writes a brief → ${NM('neon')} drafts it → ${NM('claude')}, ${NM('grok')} and ${NM('gpt')} review in order (PASS or REVISE) → Zro merges the fixes and hands you the result. Six model calls, usually 1–5 minutes.`)),
+    sec('Your crew', el('p', null, 'Rename anyone: open their chat and tap ✎ next to the name. Names are saved on this device; each agent keeps its own subscription.')),
+    sec('Ask', el('p', null, 'One question straight to Zro’s brain. Nothing gets routed.')),
+    sec('Maps', el('p', null, `Put a project path in a Delegate job (or use the Maps page) and ${NM('neon')} maps it first: what's done, in progress, risky or missing. Tap regions to zoom in.`)),
+    sec('Interrupt', el('p', null, 'Hit ⚡ Interrupt on any commander, even mid-job. They brief a sub-agent on their own subscription, and the findings get folded into the job.')),
+    sec('Obsidian', el('p', null, 'Point Zro at your vault and every job, map and crew profile becomes a note under Zro/, with callouts, [[links]], mermaid and a Canvas per map.')),
+    sec('Direct lines', el('p', null, 'Pick any agent in the swarm list to talk to it one-on-one on its own subscription.')),
+    sec('Shortcuts', ul('/  search agents', 'Alt+1…5  jump to an agent', 'Enter  send · Shift+Enter  new line', 'Esc  close inner workings', 'Tap Zro  …try it a few times'))
+  );
+}
+function pageBilling(b) {
+  const f = el('div', 'card free'); f.append(el('b', null, 'Free.'), el('p', 'kv', 'No Zro plan, no card. Your crew runs on subscriptions you already have:'));
+  const cards = el('div', 'cards');
+  for (const a of AGENTS.filter((x) => !x.lead)) { const c = el('div', 'card pcard'), who = el('div', 'who'), n = el('div'); n.append(el('b', null, a.name), el('small', null, `runs on your ${a.model} plan`)); who.append(avatar(a), n); c.append(who); cards.append(c); }
+  b.append(f, cards);
+}
+
+// ---- navigation with the "Zro dash" transition ----
+function setRail(k) {
+  document.querySelectorAll('.rail [data-page]').forEach((b) => { if (b.dataset.page === k) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const icon = document.querySelector(`.rail [data-page="${k}"] svg`);
+  if (icon && !RM.matches) icon.animate([{ transform: 'none' }, { transform: 'translateY(-5px) rotate(-12deg) scale(1.18)', offset: .4 }, { transform: 'translateY(1px) scale(.96)', offset: .75 }, { transform: 'none' }], { duration: 460, easing: 'steps(6, end)' });
+}
+async function go(next) {
+  if (next === page || paging || !PAGES.includes(next)) return;
+  const from = page, dir = PAGES.indexOf(next) > PAGES.indexOf(from) ? 1 : -1, A = $('#pg-' + from), B = $('#pg-' + next);
+  setRail(next);
+  $('#crumb').textContent = next === 'swarm' ? `Swarm · ${byKey(cur).name}` : PAGE_INFO[next][0];
+  if (next === 'vault') VAULT_DIRTY = true;
+  if (next !== 'swarm') renderPage(next);
+  const swap = () => {
+    A.hidden = true; B.hidden = false; page = next;
+    PG[from]?.zp.pause(); if (from === 'apps') appsP?.pause(); if (from === 'scroll') document.querySelectorAll('.reel iframe').forEach((f) => f.remove());
+    if (PG[next]) PG[next].zp.play(PG[next].mood); if (next === 'apps') appsP?.resume();
+    if (next === 'swarm') renderThread();
+    window.scrollTo(0, 0);
+  };
+  if (RM.matches) { swap(); return; }
+  paging = true;
+  try { await zroDash(dir, next === 'swarm' ? 'Swarm' : PAGE_INFO[next][0], swap); enter(B); } finally { paging = false; }
+}
+let warp, runner, ttl, runP, cellsKey = '';
+function zroDash(dir, title, swap) {
+  const host = $('.screen'), mobile = matchMedia('(max-width:760px)').matches;
+  if (!warp) {
+    warp = el('div', 'warp'); warp.setAttribute('aria-hidden', 'true'); warp.hidden = true;
+    runner = el('div', 'runner'); runP = ZRO.player(); runner.append(runP.sprite('0 0 200 200', 'Zro running')); runP.pause();
+    ttl = el('div', 'ttl'); host.append(warp);
+  }
+  const r = mobile ? { width: innerWidth, height: innerHeight } : host.getBoundingClientRect();
+  const size = mobile ? 40 : 54, cols = Math.ceil(r.width / size), rows = Math.ceil(r.height / size);
+  if (cols + 'x' + rows !== cellsKey) {
+    cellsKey = cols + 'x' + rows; warp.replaceChildren();
+    warp.style.gridTemplateColumns = `repeat(${cols},1fr)`; warp.style.gridTemplateRows = `repeat(${rows},1fr)`;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const c = el('i'), h = hash2(x + 7, y + 3);
+      c.style.background = h < .07 ? '#f2c14e' : h < .4 ? '#f6eed6' : h < .86 ? '#ecdcb4' : '#d8c696';
+      c.dataset.x = x; c.dataset.j = Math.round(hash2(y + 11, x + 5) * 60); warp.append(c);
+    }
+    warp.append(ttl, runner);
+  }
+  ttl.textContent = title; warp.hidden = false;
+  const cells = [...warp.querySelectorAll('i')], SPREAD = 210, D = 130, HOLD = 50, half = SPREAD + 60 + D, total = half * 2 + HOLD;
+  const delay = (c) => ((dir > 0 ? +c.dataset.x : cols - 1 - +c.dataset.x) / Math.max(1, cols - 1)) * SPREAD + +c.dataset.j;
+  const ins = cells.map((c) => c.animate([{ transform: 'scale(0) rotate(45deg)' }, { transform: 'scale(1.08) rotate(0)' }], { duration: D, delay: delay(c), easing: 'steps(3, end)', fill: 'both' }));
+  // Zro sprints across the whole wipe, hopping on every stride
+  runP.play(anim('running', 'work'));
+  const x0 = dir > 0 ? -200 : r.width + 20, x1 = dir > 0 ? r.width + 20 : -200, kf = [];
+  for (let i = 0; i <= 10; i++) kf.push({ transform: `translate(${x0 + (x1 - x0) * i / 10}px, ${i % 2 ? -16 : 0}px) scaleX(${dir})` });
+  const runA = runner.animate(kf, { duration: total, easing: 'linear', fill: 'both' });
+  const ttlA = ttl.animate([{ opacity: 0, transform: 'scale(.86)' }, { opacity: 0, offset: .3 }, { opacity: 1, transform: 'scale(1)', offset: .42 }, { opacity: 1, offset: .58 }, { opacity: 0, transform: 'scale(1.06)', offset: .7 }, { opacity: 0 }], { duration: total, easing: 'steps(14, end)', fill: 'both' });
+  return Promise.all(ins.map((a) => a.finished)).then(() => new Promise((res) => setTimeout(res, HOLD))).then(() => {
+    swap();
+    const outs = cells.map((c) => c.animate([{ transform: 'scale(1.08)' }, { transform: 'scale(0) rotate(-45deg)' }], { duration: D, delay: delay(c), easing: 'steps(3, end)', fill: 'both' }));
+    return Promise.all([...outs.map((a) => a.finished), runA.finished]);
+  }).then(() => {
+    warp.hidden = true; runP.pause();
+    for (const c of cells) for (const a of c.getAnimations()) a.cancel();
+    runA.cancel(); ttlA.cancel();
+  });
+}
+function enter(B) {
+  const items = B.id === 'pg-swarm' ? [...B.querySelectorAll('.convo, .side > :not([hidden])')]
+    : [...B.querySelectorAll('.pghead, .pgbody > :not(.cards):not(.tiles):not(.studio), .cards > *, .tiles > *, .studio > *')];
+  items.slice(0, 16).forEach((n, i) => n.animate([{ opacity: 0, transform: 'translateY(18px) scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 45 * i, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+  B.querySelectorAll('.tr i').forEach((f, i) => f.animate([{ width: '0%' }, { width: f.style.width }], { duration: 640, delay: 220 + 70 * i, easing: 'steps(10, end)', fill: 'backwards' }));
+  const z = B.querySelector('.pgz');
+  if (z) z.animate([{ transform: 'rotate(-3deg) scale(.5)', opacity: 0 }, { transform: 'rotate(5deg) scale(1.1)', opacity: 1, offset: .6 }, { transform: 'rotate(-3deg) scale(1)' }], { duration: 520, delay: 80, easing: 'steps(7, end)', fill: 'backwards' });
+}
+// switching agents: avatar spins in, the conversation slides in from the direction you moved
+function convoFx(dir) {
+  if (RM.matches || page !== 'swarm') return;
+  const o = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' };
+  $('#cav').animate([{ transform: 'scale(.4) rotate(-25deg)', opacity: 0 }, { transform: 'scale(1.14) rotate(4deg)', opacity: 1, offset: .6 }, { transform: 'none' }], { ...o, duration: 440, easing: 'steps(7, end)' });
+  $('.chead .t').animate([{ opacity: 0, transform: `translateX(${16 * dir}px)` }, { opacity: 1, transform: 'none' }], { ...o, delay: 40 });
+  $('#thread').animate([{ opacity: 0, transform: `translateX(${36 * dir}px)`, filter: 'blur(3px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { ...o, duration: 360, delay: 70 });
+}
+
+// ---- click fx: pixel pop + springy press on everything you can click ----
+const fxl = el('div', 'fxl'); fxl.setAttribute('aria-hidden', 'true'); document.body.append(fxl);
+const PAL = ['#f2c14e', '#ffffff', '#ff3ea5', '#62d6ff', '#57e3a0'];
+function burst(x, y, col) {
+  if (RM.matches || fxl.childElementCount > 70) return;
+  const ring = el('b'); ring.style.cssText = `left:${x}px;top:${y}px;border-color:${col}`; fxl.append(ring);
+  ring.animate([{ transform: 'scale(.2) rotate(0)', opacity: 1 }, { transform: 'scale(1.6) rotate(45deg)', opacity: 0 }], { duration: 400, easing: 'steps(4, end)' }).onfinish = () => ring.remove();
+  for (let i = 0; i < 9; i++) {
+    const p = el('i'), a = (i / 9) * Math.PI * 2 + Math.random() * .6, d = 20 + Math.random() * 22, s = [4, 6, 8][i % 3];
+    p.style.cssText = `left:${x - s / 2}px;top:${y - s / 2}px;width:${s}px;height:${s}px;background:${i % 2 ? col : PAL[i % PAL.length]}`;
+    fxl.append(p);
+    p.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d + 10}px)`, opacity: 0 }], { duration: 440 + Math.random() * 180, easing: 'steps(6, end)' }).onfinish = () => p.remove();
+  }
+}
+function press(t) {
+  if (RM.matches || t.matches('.sticker, .pgz')) return;
+  const [lo, hi] = t.matches('.agent, .pcard') ? [.975, 1.01] : [.9, 1.06];
+  t.animate([{ transform: 'scale(1)' }, { transform: `scale(${lo})`, offset: .35 }, { transform: `scale(${hi})`, offset: .7 }, { transform: 'scale(1)' }], { duration: 340, easing: 'ease-out', composite: 'add' });
+}
+const colorOf = (t) => (t.matches('.agent') ? byKey(t.dataset.k)?.dot || '#f2c14e' : t.matches('.send, .btn') ? '#ffffff' : '#f2c14e');
+const CLICKABLE = 'button, a, .rail .mark, .sticker, .pgz';
+document.addEventListener('pointerdown', (e) => {
+  if (e.button > 0) return;
+  const t = e.target.closest(CLICKABLE); if (!t || t.disabled) return;
+  press(t); burst(e.clientX, e.clientY, colorOf(t));
+}, { passive: true });
+document.addEventListener('click', (e) => { // keyboard activation: pop from the element's center
+  if (e.detail !== 0) return; const t = e.target.closest(CLICKABLE); if (!t) return;
+  const r = t.getBoundingClientRect(); press(t); burst(r.left + r.width / 2, r.top + r.height / 2, colorOf(t));
+});
+// send: the arrow launches like a paper plane, then a fresh one drops in
+$('#form').addEventListener('submit', () => {
+  if (RM.matches || !txt.value.trim() || busy) return;
+  $('#send svg').animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-30px) rotate(-12deg) scale(.6)', opacity: 0, offset: .45 }, { transform: 'translateY(16px)', opacity: 0, offset: .5 }, { transform: 'none', opacity: 1 }], { duration: 560, easing: 'steps(8, end)' });
+}, true);
+
+// ---- poke Zro: the more you tap, the more he reacts ----
+const POKE1 = [['surprised', 'Yo?'], ['wink', 'Sup'], ['laughing', 'Ha! That tickles'], ['finger-guns', 'Pew pew'], ['peace', 'Peace'], ['shades-off', 'Oh, it’s you']];
+let pokeN = 0, pokeT = 0;
+function say(host, text) {
+  host.querySelector(':scope > .zbub')?.remove();
+  const b = el('div', 'zbub', text); host.append(b);
+  if (!RM.matches) b.animate([{ transform: 'scale(.3) translateY(10px)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: 'steps(5, end)', composite: 'add' });
+  setTimeout(() => { const f = b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }); f.onfinish = () => b.remove(); }, 1500);
+}
+function poke(stk) {
+  let P, host, back;
+  if (stk.dataset.crew) { P = crewP(stk.dataset.crew); host = stk.closest('.hero'); back = 'rest'; }
+  else if (stk.closest('.hero')) { P = ZRO; host = stk.closest('.hero'); back = 'rest'; }
+  else if (stk.classList.contains('pgz')) { const k = stk.closest('.page').id.slice(3); P = PG[k].zp; host = stk.closest('.pghead'); back = PG[k].mood; }
+  else { P = appsP; host = stk.closest('.prev'); back = 'rest'; }
+  if (!P) return;
+  const now = Date.now(); pokeN = now - pokeT < 1800 ? pokeN + 1 : 1; pokeT = now;
+  if (!RM.matches) stk.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12,.84)', offset: .25 }, { transform: 'scale(.93,1.1)', offset: .55 }, { transform: 'scale(1.03,.98)', offset: .8 }, { transform: 'scale(1)' }], { duration: 480, easing: 'ease-out', composite: 'add' });
+  if (P === ZRO && busy) return say(host, 'On a job. Hold up.');
+  let m;
+  if (pokeN >= 9) { m = ['facepalm', '…']; pokeN = 0; }
+  else if (pokeN >= 7) m = ['mind-blown', 'OK you broke me'];
+  else if (pokeN >= 5) m = ['angry', 'Bro. Chill.'];
+  else if (pokeN >= 3) m = ['nervous', 'Uh… you good?'];
+  else if (pokeN === 1) m = POKE1[Math.floor(Math.random() * POKE1.length)];
+  else return; // in-between taps just squish
+  P.play(anim(m[0], 'wave'), { loops: 1, then: { state: back } });
+  say(host, m[1]);
+}
+document.addEventListener('click', (e) => { const s = e.target.closest('.sticker, .pgz'); if (s) poke(s); });
+document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.sticker, .pgz')) { e.preventDefault(); poke(e.target); } });
+
+
+// ---- "Zro messaged Nyx": agent-to-agent message rows, live notifications, activity ----
+function pair(a, b) { const p = el('span', 'pair'); p.append(avatar(byKey(a)), avatar(byKey(b))); return p; }
+function dmRow(from, to, text) {
+  const r = el('div', 'dm'); r.title = `Open ${NM(to === 'zro' ? from : to)}'s chat`;
+  const ln = el('span', 'ln'); ln.append(el('b', null, NM(from)), ' messaged ', el('b', null, NM(to)));
+  r.append(pair(from, to), ln); if (text) r.append(el('span', 'sn', '· ' + text.replace(/\s+/g, ' ').slice(0, 90)));
+  r.addEventListener('click', () => select(cur === to ? from : to));
+  return r;
+}
+const dmStack = el('div', 'dmstack'); dmStack.setAttribute('aria-live', 'polite'); document.body.append(dmStack);
+function dmNotify(from, to, text) {
+  const n = el('button', 'dmt'); n.type = 'button';
+  const tx = el('div'), line = el('b'); line.append(NM(from), el('span', 'zip', '→'), NM(to));
+  tx.append(line, el('small', null, `${NM(from)} messaged ${NM(to)}${text ? ' · ' + text.replace(/\s+/g, ' ').slice(0, 70) : ''}`));
+  n.append(pair(from, to), tx);
+  const kill = () => { if (!n.isConnected) return; const a = RM.matches ? null : n.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px) scale(.96)' }], { duration: 220, easing: 'steps(4, end)', fill: 'forwards' }); a ? (a.onfinish = () => n.remove()) : n.remove(); };
+  n.addEventListener('click', () => { go('swarm'); select(to === 'zro' ? from : to); kill(); });
+  dmStack.prepend(n); while (dmStack.children.length > (matchMedia('(max-width:760px)').matches ? 1 : 2)) dmStack.lastChild.remove();
+  if (!RM.matches) n.animate([{ opacity: 0, transform: 'translateX(60px) scale(.9)' }, { opacity: 1, transform: 'translateX(-6px) scale(1.02)', offset: .7 }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'steps(6, end)' });
+  setTimeout(kill, 3200);
+}
+// one hop between agents: a row in both chats, a pop-up, and an Activity entry
+function dm(from, to, text, o = {}) {
+  const into = new Set([from, to]); if (o.skipTo) into.delete(to); if (o.skipFrom) into.delete(from); into.add('zro');
+  for (const k of into) { THREADS[k].push(['dm', from, to, text]); if (k !== cur && k !== 'zro') byKey(k).unread++; }
+  dmNotify(from, to, text); act(from, `${NM(from)} messaged ${NM(to)}`, 'dm');
+  if (cur === from || cur === to || cur === 'zro') renderThread();
+}
+function popIn(node, kind) {
+  if (!node || RM.matches || kind === 'hero' || kind === 'crew' || kind === 'sub') return;
+  const k = kind === 'you' ? [{ opacity: 0, transform: 'translate(24px,6px) scale(.96)' }, { opacity: 1, transform: 'none' }]
+    : kind === 'dm' ? [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: .6 }, { opacity: 1, transform: 'none' }]
+    : kind === 'note' ? [{ opacity: 0 }, { opacity: 1 }]
+    : [{ opacity: 0, transform: 'translate(-24px,6px) scale(.96)' }, { opacity: 1, transform: 'none' }];
+  node.animate(k, { duration: kind === 'dm' ? 360 : 300, easing: kind === 'dm' ? 'steps(6, end)' : 'cubic-bezier(.2,.8,.2,1)' });
+}
+
+// ---- rename the crew (Zro stays Zro) ----
+function startRename(key) {
+  const a = byKey(key), h = $('#cname'), inp = el('input'); inp.value = a.name; inp.maxLength = 16; inp.setAttribute('aria-label', `New name for ${a.name}`);
+  h.replaceChildren(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    const v = inp.value.trim(), taken = AGENTS.some((x) => x.key !== key && x.name.toLowerCase() === v.toLowerCase());
+    if (save && v && v !== a.name) {
+      if (!NAME_RE.test(v)) toast('Letters, numbers, space . _ - · up to 16');
+      else if (taken || v.toLowerCase() === 'zro') toast(`${v} is already on the crew`);
+      else {
+        const old = a.name; a.name = v; a.mono = v[0].toUpperCase();
+        try { localStorage.setItem('zro.names', JSON.stringify(Object.fromEntries(AGENTS.filter((x) => !x.lead).map((x) => [x.key, x.name])))); } catch (e) { /* not persisted */ }
+        THREADS[key].push(['note', `${old} is now ${v}`]); act('you', `Renamed ${old} to ${v}`, 'you'); toast(`${old} is now ${v}`);
+        renderRoute(); if (!busy) ZRO.play(anim('nodding', 'wave'), { loops: 1, then: { state: 'rest' } });
+      }
+    }
+    select(key);
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); finish(false); } });
+  inp.addEventListener('blur', () => finish(true));
+}
+
+// ---- the crew: each bot has its own animated character on Zro's rig ----
+const AP = {}, crewNodes = {};
+const TAGS = { neon: 'DRAFTER', claude: 'REVIEW 1', grok: 'REVIEW 2', gpt: 'FINAL CALL' };
+const BIO = {
+  neon: 'First drafts, fast. I turn Zro’s brief into something real.',
+  claude: 'Calm eyes on every line. If it’s off, I’ll tell you why.',
+  grok: 'I find what everyone else missed. Blunt by design.',
+  gpt: 'Last check before it reaches you. Nothing ships sloppy.',
+};
+function crewP(k) { return AP[k] || (AP[k] = ZRO.player(k)); }
+function crewHero(k) {
+  const a = byKey(k); let n = crewNodes[k];
+  if (!n) {
+    n = el('div', 'hero crewhero'); n.style.setProperty('--dot', a.dot);
+    const st = el('div', 'sticker'); st.dataset.crew = k; st.tabIndex = 0; st.setAttribute('role', 'button');
+    const p = crewP(k); st.append(p.sprite('12 2 188 190', 'animated portrait')); if (p.state === 'rest') p.play('wave', { loops: 2, then: { state: 'rest' } });
+    n.append(st, el('div')); crewNodes[k] = n;
+  }
+  const st = n.firstChild; st.title = `Poke ${a.name}`; st.setAttribute('aria-label', `Poke ${a.name}`);
+  const tx = n.lastChild, h2 = el('h2', null, a.name); h2.append(el('span', 'tag', TAGS[k]));
+  tx.replaceChildren(h2, el('p', null, BIO[k]), el('p', 'kv', `${a.role.split(' · ')[1] || a.role} · runs on your ${a.model} plan`));
+  return n;
+}
+
+// ======================= streams shared by maps + interrupts =======================
+const NAMES = () => Object.fromEntries(AGENTS.filter((a) => !a.lead).map((a) => [a.key, a.name]));
+async function sse(path, body, handle) {
+  const r = await fetch(path, { method: 'POST', headers: { 'X-Zro-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) { let m = `HTTP ${r.status}`; try { m = (await r.json()).error || m; } catch (e) { /* keep status */ } throw new Error(m); }
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+  for (;;) {
+    const { value, done } = await rd.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf('\n\n')) >= 0) { const c = buf.slice(0, i); buf = buf.slice(i + 2); const l = c.split('\n').find((x) => x.startsWith('data: ')); if (l) handle(JSON.parse(l.slice(6))); }
+  }
+}
+const OBS = /^obsidian:\/\/open\?path=/;
+function linkA(label, uri) { const a = el('a', null, label); if (OBS.test(uri || '')) a.href = uri; return a; }
+function linkRow(text, links) { const r = el('div', 'lnk'); r.append(el('span', null, text)); for (const l of links || []) r.append(linkA(l.label, l.uri)); return r; }
+// events beyond the core job flow: vault context/saves, maps, generic notes and dms
+function extraEvent(ev, jobAgent) {
+  if (ev.type === 'vault') {
+    THREADS[jobAgent].push(['link', `📓 Read ${ev.notes.length} note${ev.notes.length > 1 ? 's' : ''} from your vault:`, ev.notes.map((n) => ({ label: n.title, uri: n.uri }))]);
+    act('zro', `Read ${ev.notes.map((n) => n.title).join(', ')} from the vault`, 'vault');
+  } else if (ev.type === 'vault_saved') {
+    THREADS[jobAgent].push(['link', '📓 Saved to Obsidian ·', [{ label: ev.rel.replace(/^Zro\//, '').replace(/\.md$/, ''), uri: ev.uri }]]);
+    act('zro', `Saved ${ev.rel} to the vault`, 'vault'); VAULT_DIRTY = true;
+  } else if (ev.type === 'dm') {
+    dm(ev.from, ev.to, ev.text);
+  } else if (ev.type === 'note') {
+    THREADS[jobAgent].push(['note', ev.text]);
+  } else if (ev.type === 'map') {
+    gotMap(ev.map, ev.inside_job);
+  } else if (ev.type === 'route_stage') {
+    ACTIVE_STAGE = ev.stage || '';
+    renderRoute();
+  } else if (ev.type === 'gate') {
+    if (ev.index >= 0 && ev.index < GATE_STATE.length) GATE_STATE[ev.index] = ev.status || 'pending';
+    if (ev.proof_level) PROOF_LVL = ev.proof_level;
+    renderGates();
+  } else if (ev.type === 'ledger') {
+    LEDGER_LINES.push(`#${ev.seq} ${ev.summary} [${ev.hash}]`);
+    if (ev.proof_level) PROOF_LVL = ev.proof_level;
+    renderLedger();
+  } else if (ev.type === 'claims') {
+    act('zro', `Extracted ${ev.claims.length} candidate claim${ev.claims.length === 1 ? '' : 's'} into the evidence ledger`, 'vault');
+  } else if (ev.type === 'jev_route') {
+    const tag = ev.source === 'jev-vercel' ? `Jev (${ev.model})` : `Jev (${ev.source})`;
+    THREADS[jobAgent].push(['note', `🧭 ${tag} → mode: ${ev.mode} · topology: ${ev.topology} · ${ev.rationale}`]);
+    act('zro', `${tag} routed → ${ev.mode} / ${ev.topology}: ${ev.rationale}`, 'vault');
+  } else if (ev.type === 'receipt') {
+    LAST_RECEIPT = ev.receipt_digest || '';
+    if (ev.proof_level) PROOF_LVL = ev.proof_level;
+    renderLedger(); renderGates();
+    const badge = ev.outcome === 'ready_for_human' ? 'READY FOR HUMAN' : 'BLOCKED (fail-closed)';
+    THREADS[jobAgent].push(['note', `Receipt sha256:${LAST_RECEIPT.slice(0, 12)} · ${badge} · ${ev.claims_count} claim(s) · ${ev.gates_passed}/${ev.gates_total} gates · proof: ${PROOF_LVL}`]);
+    act('zro', `Receipt ${LAST_RECEIPT.slice(0, 12)} · ${badge}`, ev.outcome === 'blocked' ? 'error' : 'done');
+  }
+}
+
+// ======================= MAPS =======================
+let MAPS = [], MAP = null, mapPath = [], mapSel = null, mapping = null, zooming = false, mapP = null;
+const ST_LABEL = { done: 'Done', wip: 'In progress', risk: 'Risky', todo: 'To do', more: 'Grouped' };
+const SAMPLE_MAP = (() => { // offline preview only
+  const f = (id, name, loc, status, progress, note = '') => ({ id, name, kind: 'file', files: 1, loc, todo: status === 'risk' ? 4 : 0, tests: 0, recent: status === 'wip' ? 2 : 0, dirty: 0, langs: { Python: loc }, status, progress, note, by: 'scan', children: [] });
+  const d = (id, name, kids, status, progress, note) => ({ id, name, kind: 'dir', files: kids.length, loc: kids.reduce((s, k) => s + k.loc, 0), todo: kids.reduce((s, k) => s + k.todo, 0), tests: 0, recent: 0, dirty: 0, langs: { Python: 1 }, status, progress, note, by: NM('neon'), children: kids });
+  const api = d('src/api', 'api', [f('src/api/routes.py', 'routes.py', 420, 'done', 100), f('src/api/schemas.py', 'schemas.py', 180, 'done', 100)], 'done', 96, 'Product + cart endpoints are in and tested.');
+  const pay = d('src/payments', 'payments', [f('src/payments/stripe.py', 'stripe.py', 260, 'risk', 40, 'Refunds and webhook signature are TODO.'), f('src/payments/ledger.py', 'ledger.py', 90, 'wip', 60)], 'risk', 45, 'Checkout works; refunds, webhooks and retries are missing.');
+  const ui = d('src/ui', 'ui', [f('src/ui/cart.js', 'cart.js', 140, 'wip', 60), f('src/ui/components.js', 'components.js', 520, 'done', 100)], 'wip', 75, 'Components done; cart flow still changing.');
+  const src = d('src', 'src', [ui, api, pay, f('src/auth.py', 'auth.py', 60, 'todo', 15, 'Session refresh not started.')], 'wip', 72, 'Core app.');
+  const root = d('.', 'shopapp (sample)', [src, d('tests', 'tests', [f('tests/test_api.py', 'test_api.py', 120, 'done', 100)], 'done', 100, 'API tests only.'), d('docs', 'docs', [f('docs/notes.md', 'notes.md', 40, 'todo', 10)], 'todo', 10, 'Barely started.')], 'wip', 70, '');
+  return { id: 'sample', name: 'shopapp (sample)', path: '~/Projects/shopapp', when: 'preview', mapper: NM('neon'), summary: 'Sample map: the store works end to end except payments, which are risky.', next: ['Finish refunds + webhook checks', 'Add UI tests', 'Write docs'], tree: root };
+})();
+const findNode = (n, id) => { if (n.id === id) return n; for (const c of n.children || []) { const r = findNode(c, id); if (r) return r; } return null; };
+
+async function loadMaps() {
+  if (!LIVE) { MAPS = [{ id: 'sample', name: SAMPLE_MAP.name, progress: SAMPLE_MAP.tree.progress }]; if (!MAP) setMap(SAMPLE_MAP); return; }
+  try { MAPS = (await (await api('/api/maps')).json()).maps; } catch (e) { MAPS = []; }
+  if (!MAP && MAPS[0]) await openMap(MAPS[0].id);
+}
+async function openMap(id) {
+  if (id === 'sample') return setMap(SAMPLE_MAP);
+  try { setMap(await (await api('/api/maps/' + encodeURIComponent(id))).json()); } catch (e) { toast('Could not load that map'); }
+}
+function setMap(m) { MAP = m; mapPath = [m.tree]; mapSel = m.tree; if (page === 'maps') renderPage('maps'); }
+function gotMap(m, insideJob) {
+  mapping = null;
+  MAPS = [{ id: m.id, name: m.name, progress: m.tree.progress }, ...MAPS.filter((x) => x.id !== m.id)];
+  setMap(m);
+  crewP(m.mapper_key || 'neon').play(anim('pointing-board', 'approving'), { loops: 2, then: { state: 'rest' } });
+  act(m.mapper_key || 'neon', `Mapped ${m.name}: ${m.tree.progress}% complete`, 'done');
+  if (page !== 'maps') { const n = button(`🗺 ${NM('neon')} mapped ${m.name} · ${m.tree.progress}% done · open`, 'dmt', () => go('maps')); n.style.display = 'block'; dmStack.prepend(n); setTimeout(() => n.remove(), 5000); }
+  if (insideJob) THREADS.zro.push(['link', `🗺 ${NM('neon')} mapped ${m.name} · ${m.tree.progress}% done ·`, m.vault ? [{ label: 'open in Obsidian', uri: m.vault.md }] : []]);
+}
+function mapProgress(ev) {
+  mapping = { label: ev.label, sub: ev.sub || '' };
+  if (page === 'maps') { const o = $('.mapping'); if (o) { o.querySelector('b').textContent = mapping.label; o.querySelector('small').textContent = mapping.sub; } else renderPage('maps'); }
+}
+async function startMap(path) {
+  if (!LIVE) return toast('Maps of real folders need the Zro server (python3 zro_server.py)');
+  if (mapping) return toast(`${NM('neon')} is already mapping`);
+  mapping = { label: `${NM('neon')} is heading out`, sub: path }; renderPage('maps');
+  const mp = crewP('neon'); mp.play(anim('scanning', 'work'));
+  try {
+    await sse('/api/map', { path, names: NAMES() }, (ev) => {
+      if (ev.type === 'status') { mapProgress(ev); setAgentStatus(ev.agent, ev.label, 'run'); renderAgents(); }
+      else if (ev.type === 'error') { toast(ev.text); act('neon', ev.text, 'error'); }
+      else if (ev.type !== 'done') extraEvent(ev, 'neon');
+    });
+  } catch (e) { toast(e.message); }
+  mapping = null; setAgentStatus('neon', 'Idle', 'idle'); renderAgents(); if (page === 'maps') renderPage('maps');
+}
+
+// squarified treemap, in px, so tiles stay close to square
+function squarify(items, x, y, w, h) {
+  const out = [], total = items.reduce((s, i) => s + i.v, 0) || 1, k = (w * h) / total;
+  const list = items.map((i) => ({ ...i, a: i.v * k })); let row = [];
+  const worst = (r, len) => { const sum = r.reduce((s, i) => s + i.a, 0); let mx = 0, mn = Infinity; for (const i of r) { mx = Math.max(mx, i.a); mn = Math.min(mn, i.a); } return Math.max((len * len * mx) / (sum * sum), (sum * sum) / (len * len * mn)); };
+  const lay = () => { const sum = row.reduce((s, i) => s + i.a, 0);
+    if (w >= h) { const cw = sum / h; let cy = y; for (const i of row) { const ch = i.a / cw; out.push({ n: i.n, x, y: cy, w: cw, h: ch }); cy += ch; } x += cw; w -= cw; }
+    else { const ch = sum / w; let cx = x; for (const i of row) { const cw = i.a / ch; out.push({ n: i.n, x: cx, y, w: cw, h: ch }); cx += cw; } y += ch; h -= ch; }
+    row = []; };
+  for (let i = 0; i < list.length;) { const len = Math.min(w, h); if (!row.length || worst([...row, list[i]], len) <= worst(row, len)) { row.push(list[i]); i++; } else lay(); }
+  if (row.length) lay();
+  return out;
+}
+function regionEl(n, r, W, H) {
+  const kind = n.kind === 'more' ? 'more' : n.status;
+  const b = el('button', `reg ${kind}`); b.type = 'button'; b.dataset.id = n.id;
+  const g = 5; Object.assign(b.style, { left: `${((r.x + g / 2) / W) * 100}%`, top: `${((r.y + g / 2) / H) * 100}%`, width: `${((r.w - g) / W) * 100}%`, height: `${((r.h - g) / H) * 100}%` });
+  if (r.w < 96 || r.h < 58) b.classList.add('tiny'); if (r.w < 34 || r.h < 22) b.classList.add('micro');
+  const top = el('div'); top.append(el('b', null, n.name), el('small', null, `${n.progress}% · ${n.files} file${n.files === 1 ? '' : 's'} · ${n.loc.toLocaleString()} lines`));
+  const pb = el('div', 'pb'), fi = el('i'); fi.style.width = n.progress + '%'; pb.append(fi);
+  b.append(top, pb);
+  if (n.status === 'done' || n.status === 'risk') b.append(el('span', 'pin', n.status === 'done' ? '✓' : '!'));
+  if (n.children?.length) b.append(el('span', 'zin', '⤢'));
+  // big regions preview what's inside, so the zoom lands on a layout you've already seen
+  if (n.children?.length && r.w > 150 && r.h > 120) {
+    const mini = el('div', 'mini'), mw = r.w - g - 22, mh = r.h - g - 70, tot = n.children.reduce((s2, c) => s2 + Math.max(c.loc, 1), 0);
+    const its = n.children.map((c) => ({ n: c, v: Math.max(c.loc, tot * 0.02, 1) })).sort((x, y) => y.v - x.v);
+    for (const q of squarify(its, 0, 0, mw, mh)) {
+      const t = el('div', `mt ${q.n.kind === 'more' ? 'more' : q.n.status}`);
+      Object.assign(t.style, { left: `${(q.x / mw) * 100}%`, top: `${(q.y / mh) * 100}%`, width: `calc(${(q.w / mw) * 100}% - 3px)`, height: `calc(${(q.h / mh) * 100}% - 3px)` });
+      if (q.w > 54 && q.h > 22) t.textContent = q.n.name; mini.append(t);
+    }
+    b.append(mini);
+  }
+  b.title = `${n.name} · ${ST_LABEL[kind]} · ${n.progress}%${n.note ? ' · ' + n.note : ''}${n.children?.length ? ' · tap to zoom in' : ''}`;
+  b.setAttribute('aria-label', b.title);
+  if (mapSel && mapSel.id === n.id) b.classList.add('sel');
+  b.addEventListener('click', () => zoomInto(n, b));
+  return b;
+}
+function layoutPlane(node, board) {
+  const plane = el('div', 'plane'), W = board.clientWidth || 800, H = board.clientHeight || 480;
+  const kids = node.children || [], tot = kids.reduce((s, c) => s + Math.max(c.loc, 1), 0);
+  const items = kids.map((c) => ({ n: c, v: Math.max(c.loc, tot * 0.015, 1) })).sort((a, b) => b.v - a.v);
+  for (const r of squarify(items, 0, 0, W, H)) plane.append(regionEl(r.n, r, W, H));
+  return plane;
+}
+function zoomTf(tile, board) { const b = board.getBoundingClientRect(), r = tile.getBoundingClientRect(); const sx = b.width / r.width, sy = b.height / r.height; return `translate(${-(r.left - b.left) * sx}px, ${-(r.top - b.top) * sy}px) scale(${sx}, ${sy})`; }
+async function zoomInto(n, tile) {
+  if (zooming) return;
+  mapSel = n; renderMapDetail();
+  document.querySelectorAll('.reg.sel').forEach((x) => x.classList.remove('sel')); tile.classList.add('sel');
+  if (!n.children?.length) return;
+  const board = $('.board'), old = board.querySelector('.plane');
+  if (!RM.matches) {
+    zooming = true;
+    for (const t of old.children) if (t !== tile) t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' });
+    await old.animate([{ transform: 'none' }, { transform: zoomTf(tile, board) }], { duration: 420, easing: 'cubic-bezier(.6,0,.25,1)', fill: 'forwards' }).finished;
+  }
+  mapPath.push(n);
+  const plane = layoutPlane(n, board); old.replaceWith(plane); renderCrumbs();
+  if (!RM.matches) { await plane.animate([{ opacity: 0, transform: 'scale(1.04)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'steps(5, end)' }).finished; zooming = false; }
+}
+async function zoomTo(depth) {
+  if (zooming || depth >= mapPath.length - 1) return;
+  const from = mapPath[depth + 1]; mapPath = mapPath.slice(0, depth + 1); mapSel = mapPath[depth];
+  const board = $('.board'), old = board.querySelector('.plane'), plane = layoutPlane(mapPath[depth], board);
+  old.replaceWith(plane); renderCrumbs(); renderMapDetail();
+  const tile = plane.querySelector(`.reg[data-id="${CSS.escape(from.id)}"]`);
+  if (tile && !RM.matches) {
+    zooming = true; tile.classList.add('sel');
+    const tf = zoomTf(tile, board);
+    for (const t of plane.children) if (t !== tile) t.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 120, fill: 'backwards' });
+    await plane.animate([{ transform: tf }, { transform: 'none' }], { duration: 440, easing: 'cubic-bezier(.6,0,.25,1)' }).finished; zooming = false;
+  }
+}
+function renderCrumbs() {
+  const c = $('.crumbs'); if (!c) return; c.replaceChildren();
+  mapPath.forEach((n, i) => { if (i) c.append(el('span', 'sep', '›')); c.append(button(i ? n.name : `🗺 ${MAP.name}`, null, () => zoomTo(i))); });
+  if (mapPath.length > 1) c.append(button('Zoom out', 'zout', () => zoomTo(mapPath.length - 2)));
+}
+function renderMapDetail() {
+  const d = $('.mapdetail'); if (!d || !mapSel) return; const n = mapSel, kind = n.kind === 'more' ? 'more' : n.status;
+  const bar = el('div', 'bigbar'), bi = el('i'); bi.style.width = n.progress + '%'; bar.append(bi);
+  const stats = el('div', 'stats');
+  for (const [v, l] of [[n.files, 'files'], [n.loc.toLocaleString(), 'lines'], [n.todo, 'TODO / FIXME'], [n.tests, 'test files'], [n.recent, 'changes · 30 days'], [n.dirty, 'uncommitted']]) { const x = el('div'); x.append(el('b', null, String(v)), el('span', null, l)); stats.append(x); }
+  const kids = [el('span', `stbadge ${kind}`, `${ST_LABEL[kind]} · ${n.progress}%`), el('h2', null, n.id === '.' ? MAP.name : n.name), el('code', null, n.id === '.' ? MAP.path : n.id), bar];
+  if (n.note) { const p = el('p', 'note2', n.note); p.append(el('small', null, n.by && n.by !== 'scan' ? `— ${n.by}` : '— from the scan')); kids.push(p); }
+  kids.push(stats);
+  if (Object.keys(n.langs || {}).length) kids.push(el('p', 'kv', Object.keys(n.langs).join(' · ')));
+  if (n.id === '.' && MAP.next?.length) { const ul = el('ul', 'nextl'); for (const x of MAP.next) ul.append(el('li', null, x)); kids.push(el('p', 'lbl', 'Next up'), ul); }
+  const btns = el('div', 'row2');
+  if (n.kind !== 'more') btns.append(button('Ask the crew about this', 'btn', () => {
+    const where = n.id === '.' ? MAP.path : `${MAP.path}/${n.id}`;
+    go('swarm'); select('zro'); setMode('delegate');
+    txt.value = `Review ${where} and tell me what's left to finish${n.note ? ` (map says: ${n.note})` : ''}.`; grow(); txt.focus();
+  }));
+  if (MAP.vault) { btns.append(linkA('Open note', MAP.vault.md), linkA('Open canvas', MAP.vault.canvas)); btns.querySelectorAll('a').forEach((a) => a.className = 'btn alt'); }
+  kids.push(btns);
+  d.replaceChildren(...kids);
+}
+function pageMaps(b, P) {
+  const f = el('form', 'mapform'), inp = el('input'); inp.placeholder = '~/Projects/your-app'; inp.setAttribute('aria-label', 'Folder to map'); inp.value = MAP && MAP.id !== 'sample' ? MAP.path : '';
+  const go2 = el('button', 'btn', mapping ? 'Mapping…' : `Map it with ${NM('neon')}`); go2.type = 'submit'; go2.disabled = !!mapping;
+  f.append(inp, go2); f.addEventListener('submit', (e) => { e.preventDefault(); if (inp.value.trim()) startMap(inp.value.trim()); });
+  P.act.append(f);
+  if (MAPS.length > 1 || (MAPS.length && !MAP)) {
+    const ml = el('div', 'maplist');
+    for (const m of MAPS) { const x = button('', null, () => openMap(m.id)); x.append(el('b', null, m.name), `${m.progress}%`); x.setAttribute('aria-pressed', String(MAP?.id === m.id)); ml.append(x); }
+    b.append(ml);
+  }
+  if (MAP) {
+    const sm = el('div', 'card mapsum'), pct = el('div', 'pct', `${MAP.tree.progress}%`); pct.append(el('small', null, 'complete'));
+    const tx = el('div'); tx.append(el('p', null, MAP.summary || `${MAP.tree.files} files · ${MAP.tree.loc.toLocaleString()} lines`), el('p', 'kv', `Mapped by ${MAP.mapper} · ${MAP.when}${MAP.capped ? ' · big repo, first 6,000 files' : ''}`));
+    const lg = el('div', 'legend'); for (const k of ['done', 'wip', 'risk', 'todo']) { const s2 = el('span'); const sw = el('i'); sw.style.background = { done: '#9be7bf', wip: '#ffd977', risk: '#ff9e9e', todo: '#e4ddcc' }[k]; s2.append(sw, ST_LABEL[k]); lg.append(s2); }
+    sm.append(pct, tx, lg); b.append(sm);
+  }
+  const wrap = el('div', 'mapwrap'), card = el('div', 'card mapcard'), crumbs = el('div', 'crumbs'), board = el('div', 'board');
+  board.tabIndex = -1; board.addEventListener('keydown', (e) => { if ((e.key === 'Escape' || e.key === 'Backspace') && mapPath.length > 1) { e.preventDefault(); zoomTo(mapPath.length - 2); } });
+  card.append(crumbs, board); wrap.append(card, el('aside', 'card mapdetail')); b.append(wrap);
+  if (mapping) {
+    const o = el('div', 'mapping'), box = el('div'), ms = el('div', 'ms');
+    if (!mapP) mapP = ZRO.player('neon'); ms.append(mapP.sprite('12 2 188 190', `${NM('neon')} mapping`)); mapP.play(anim('scanning', 'work'));
+    box.append(ms, el('b', null, mapping.label), el('small', null, mapping.sub)); o.append(box); board.append(o);
+  }
+  if (!MAP) {
+    const e = el('div', 'mapempty'), bx = el('div'); bx.append(el('b', null, 'No maps yet'), el('p', null, `Type a project folder above, or hand Zro a review job that mentions one. ${NM('neon')} scans it read-only and draws what's done.`)); e.append(bx); board.append(e);
+    return;
+  }
+  requestAnimationFrame(() => { if (!board.isConnected) return; board.querySelector('.plane')?.remove(); board.prepend(layoutPlane(mapPath[mapPath.length - 1], board)); renderCrumbs(); renderMapDetail(); });
+}
+addEventListener('resize', () => { if (page === 'maps' && MAP && !zooming) { const board = $('.board'); if (board) board.querySelector('.plane')?.replaceWith(layoutPlane(mapPath[mapPath.length - 1], board)); } });
+
+// ======================= INTERRUPTS: a commander spins up a sub-agent =======================
+const SUBJOBS = {}, subNodes = {};
+const SUB_IDEAS = ['Double-check the edge cases', 'Look for security holes', 'Write tests for this', 'Summarize where we are'];
+function openInterrupt(key) {
+  $('.isheet')?.remove();
+  const a = byKey(key), sh = el('form', 'card isheet'), h3 = el('h3'); h3.append(avatar(a), `Interrupt ${a.name}`);
+  const ta = el('textarea'); ta.placeholder = `What should ${a.name}'s sub-agent do?`; ta.setAttribute('aria-label', `Task for ${a.name}'s sub-agent`); ta.maxLength = 2000;
+  const chips = el('div', 'chips'); for (const c of SUB_IDEAS) chips.append(button(c, null, () => { ta.value = c; ta.focus(); }));
+  const row = el('div', 'row2'), go2 = el('button', 'btn', `⚡ Send to a sub-agent`); go2.type = 'submit';
+  row.append(go2, button('Cancel', 'btn alt', () => sh.remove()));
+  sh.append(h3, el('p', null, `${a.name} briefs a sub-agent on ${a.lead ? 'Zro’s brain' : 'its own ' + a.model + ' plan'}. ${busy ? 'The findings get folded into the job in progress.' : 'The result lands in this chat.'}`), ta, chips, row);
+  sh.addEventListener('submit', (e) => { e.preventDefault(); const v = ta.value.trim(); if (!v) return; sh.remove(); runInterrupt(key, v); });
+  sh.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); sh.remove(); } if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sh.requestSubmit(); } });
+  $('.convo').append(sh); ta.focus();
+  if (!RM.matches) sh.animate([{ opacity: 0, transform: 'translateY(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'steps(5, end)' });
+}
+function subNotify(key, text) {
+  const a = byKey(key), n = el('button', 'dmt'); n.type = 'button';
+  const tx = el('div'), line = el('b', null, `⚡ ${a.name}'s sub-agent reported back`); tx.append(line, el('small', null, text.replace(/\s+/g, ' ').slice(0, 80)));
+  n.append(avatar(a), tx); n.addEventListener('click', () => { go('swarm'); select(key); n.remove(); });
+  dmStack.prepend(n); while (dmStack.children.length > 2) dmStack.lastChild.remove();
+  if (!RM.matches) n.animate([{ opacity: 0, transform: 'translateX(60px) scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'steps(5, end)' });
+  setTimeout(() => n.remove(), 4200);
+}
+function subPlayer(j) { if (!j.p) { j.p = ZRO.player(j.agent); j.p.play(anim('typing-fast', 'work')); } return j.p; }
+function subRow(id) {
+  const j = SUBJOBS[id], a = byKey(j.agent); let n = subNodes[id];
+  if (!n) {
+    n = el('div', 'sub'); n.style.setProperty('--dot', a.dot || '#f2c14e');
+    const sm = el('div', 'sm'); sm.append(subPlayer(j).sprite('12 2 188 190', `${a.name}'s sub-agent`), el('em', null, 'SUB')); n.append(sm, el('div')); subNodes[id] = n;
+    if (!RM.matches) n.animate([{ opacity: 0, transform: 'scale(.6) translateY(10px)' }, { opacity: 1, transform: 'scale(1.04)', offset: .7 }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'steps(6, end)' });
+  }
+  const tx = n.lastChild; tx.replaceChildren(el('b', null, `${a.name}'s sub-agent`), el('span', 'sb', j.brief ? `Brief: ${j.brief}` : `You asked: ${j.ask}`));
+  if (j.result) { tx.append(el('div', 'sr', j.result)); tx.append(el('span', 'sf', j.folded ? (j.late || a.lead ? 'Folded in · Zro uses this in the final answer' : `Folded in · ${a.name} uses this in its step`) : `Done${j.model ? ' · via ' + j.model : ''}`)); }
+  else if (j.error) tx.append(el('span', 'sf', `⚠ ${j.error}`));
+  else tx.append(el('span', 'sf', 'Working…'));
+  return n;
+}
+async function runInterrupt(key, ask) {
+  if (!LIVE) return toast('Interrupts run real sub-agents. Start the Zro server first');
+  const a = byKey(key), id = 'tmp' + Date.now(); SUBJOBS[id] = { agent: key, ask };
+  THREADS[key].push(['you', `⚡ ${ask}`], ['sub', id]);
+  if (key !== 'zro') THREADS.zro.push(['note', `You interrupted ${a.name} · sub-agent on it`]);
+  act('you', `Interrupted ${a.name}: “${ask.slice(0, 80)}”`, 'you'); a.sub = true;
+  const P = key === 'zro' ? ZRO : crewP(key); if (!(key === 'zro' && busy)) P.play(anim('phone-call', 'work'));
+  renderAgents(); renderThread(); toast(`${a.name} is briefing a sub-agent`);
+  try {
+    await sse('/api/interrupt', { agent: key, text: ask, names: NAMES() }, (ev) => {
+      const j = SUBJOBS[id];
+      if (ev.type === 'sub_start') { j.brief = ev.brief; act(key, `${a.name} briefed a sub-agent`, 'dm'); P.play(anim('typing-fast', 'work')); }
+      else if (ev.type === 'sub_result') {
+        Object.assign(j, { result: ev.text, model: ev.model, folded: ev.folded, late: ev.late });
+        j.p?.play(anim('approving', 'wave'), { loops: 2, then: { state: 'rest' } });
+        if (!(key === 'zro' && busy)) P.play(anim('nodding', 'wave'), { loops: 1, then: { state: 'rest' } });
+        act(key, `${a.name}'s sub-agent reported back${ev.folded ? ' · folded into the job' : ''}`, 'done');
+        if (cur !== key) a.unread++;
+        subNotify(key, ev.text);
+      } else if (ev.type === 'error') { j.error = ev.text; toast(ev.text.slice(0, 90)); j.p?.play(anim('error', 'rest'), { loops: 1, then: { state: 'rest' } }); }
+      else if (ev.type === 'status' && !(key === 'zro' && busy)) { setAgentStatus(key, ev.label, 'run'); }
+      if (cur === key) renderThread(); renderAgents();
+    });
+  } catch (e) { SUBJOBS[id].error = e.message; toast(e.message); }
+  a.sub = false; if (!busy) setAgentStatus(key, key === 'zro' ? a.status : 'Idle', key === 'zro' ? a.st : 'idle');
+  renderAgents(); if (cur === key) renderThread();
+}
+
+// ======================= OBSIDIAN VAULT =======================
+let VAULT = null, VAULT_DIRTY = true, vhits = null;
+async function loadVault() { if (!LIVE) return; try { VAULT = await (await api('/api/vault')).json(); VAULT_DIRTY = false; } catch (e) { VAULT = null; } }
+async function setVault(body) {
+  try {
+    const r = await fetch('/api/vault', { method: 'POST', headers: { 'X-Zro-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
+    VAULT = j; renderPage('vault'); return true;
+  } catch (e) { toast(e.message); return false; }
+}
+function pageVault(b, P) {
+  if (!LIVE) { const c = el('div', 'card empty-st'); c.append(el('p', null, 'The vault connects through the Zro server. Run python3 zro_server.py, then pick your vault here.')); b.append(c); return; }
+  if (!VAULT || VAULT_DIRTY) { b.append(el('p', 'kv', 'Loading vault…')); loadVault().then(() => renderPage('vault')); return; }
+  const v = VAULT, grid = el('div', 'vgrid'), left = el('div', 'card vcard'), right = el('div', 'card vcard');
+  const stt = el('div', 'vstate' + (v.vault ? '' : ' off')); stt.append(el('i'), el('b', null, v.vault ? `Connected · ${v.name}` : 'No vault connected'));
+  left.append(el('h2', null, 'Vault'), stt);
+  if (v.vault) { left.append(el('p', 'kv', `${v.vault} · ${v.notes} notes${v.is_obsidian ? '' : ' · no .obsidian folder yet (Obsidian will add it when you open the folder)'}`)); const o = linkA('Open vault in Obsidian', 'obsidian://open?path=' + encodeURIComponent(v.vault)); o.className = 'btn alt'; const r2 = el('div', 'row2'); r2.append(o, button('Disconnect', 'btn alt', () => setVault({ vault: '' }))); left.append(r2); }
+  if (v.detected?.length) {
+    left.append(el('p', 'lbl', 'Vaults Obsidian knows about'));
+    const ul = el('ul', 'vlist');
+    for (const d of v.detected) { const li = el('li'); const top = el('div', 'row2'); top.append(el('b', null, d.name), button(d.path === v.vault ? 'In use' : 'Use this', 'btn alt', () => setVault({ vault: d.path }))); li.append(top, el('small', null, d.path)); ul.append(li); }
+    left.append(ul);
+  } else left.append(el('p', 'kv', 'Obsidian isn’t installed here yet (no vault list found). Any folder works as a vault: Obsidian opens it as-is.'));
+  const f = el('form', 'vform'), inp = el('input'); inp.placeholder = '~/Documents/My Vault'; inp.setAttribute('aria-label', 'Vault folder'); inp.value = v.vault || '';
+  const use = el('button', 'btn', 'Use folder'); use.type = 'submit';
+  f.append(inp, use, button('Create vault', 'btn alt', () => inp.value.trim() && setVault({ vault: inp.value.trim(), create: true })));
+  f.addEventListener('submit', (e) => { e.preventDefault(); if (inp.value.trim()) setVault({ vault: inp.value.trim() }); });
+  left.append(el('p', 'lbl', 'Folder'), f);
+  const tog = (label, sub, key) => { const t = el('div', 'tog'), tx = el('div'); tx.append(el('b', null, label), el('small', null, sub)); const sw = button('', 'sw', () => setVault({ [key]: !v[key] })); sw.setAttribute('aria-pressed', String(!!v[key])); sw.setAttribute('aria-label', label); t.append(tx, sw); return t; };
+  left.append(tog('Save to vault', 'Every job, map and crew profile becomes a note under Zro/', 'autosave'), tog('Use vault as context', 'Zro searches your notes and cites the relevant ones as [[links]]', 'context'));
+  left.append(el('p', 'kv', 'Writes stay inside <vault>/Zro/: Jobs (callouts per agent, verdicts in frontmatter), Maps (mermaid + a Canvas you can rearrange), Crew (backlinks show each bot’s history).'));
+  right.append(el('h2', null, 'Search your notes'));
+  const sf = el('form', 'vsearch'), si = el('input'); si.placeholder = v.vault ? 'Search the vault…' : 'Connect a vault first'; si.disabled = !v.vault; si.setAttribute('aria-label', 'Search the vault');
+  const sb = el('button', 'btn', 'Search'); sb.type = 'submit'; sb.disabled = !v.vault; sf.append(si, sb);
+  sf.addEventListener('submit', async (e) => { e.preventDefault(); if (!si.value.trim()) return; try { vhits = (await (await api('/api/vault/search?q=' + encodeURIComponent(si.value.trim()))).json()).hits; vhits.q = si.value.trim(); renderPage('vault'); } catch (er) { toast(er.message); } });
+  right.append(sf);
+  if (vhits) { const ul = el('ul', 'vlist'); if (!vhits.length) ul.append(el('li', null, `Nothing for “${vhits.q}”`)); for (const h of vhits) { const li = el('li'); li.append(linkA(h.title, h.uri), el('small', null, h.snippet.slice(0, 180))); ul.append(li); } right.append(ul); }
+  right.append(el('p', 'lbl', 'Latest from Zro'));
+  const rl = el('ul', 'vlist'); if (!v.recent?.length) rl.append(el('li', null, 'Nothing yet. Finish a job or a map and it shows up here.'));
+  for (const r of v.recent || []) { const li = el('li'); li.append(linkA(r.name, r.uri), el('small', null, `${r.kind} · ${r.when}`)); rl.append(li); }
+  right.append(rl);
+  grid.append(left, right); b.append(grid);
+}
+
+// ======================= SCROLL BREAK: doom scroll while the crew works =======================
+// Only official embed players are framed, built from fixed URL templates and a strictly parsed post id.
+// The live feeds themselves (X, TikTok, Reels, Shorts) open in their own window, signed in as you.
+const EMBEDS = [
+  { kind: 'x', label: 'X', re: /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[A-Za-z0-9_]{1,15}\/status\/(\d{1,25})/, src: (id) => `https://platform.twitter.com/embed/Tweet.html?id=${id}&theme=dark&dnt=true` },
+  { kind: 'tiktok', label: 'TikTok', re: /^https?:\/\/(?:www\.)?tiktok\.com\/@[\w.-]{1,40}\/video\/(\d{8,25})/, src: (id) => `https://www.tiktok.com/player/v1/${id}?autoplay=1&loop=1&rel=0&description=1` },
+  { kind: 'ig', label: 'Reels', re: /^https?:\/\/(?:www\.)?instagram\.com\/(?:reels?|p)\/([A-Za-z0-9_-]{5,40})/, src: (id) => `https://www.instagram.com/reel/${id}/embed/` },
+  { kind: 'yt', label: 'Shorts', re: /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/, src: (id) => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&loop=1&playlist=${id}&playsinline=1` },
+];
+const FEEDS = [['X', 'https://x.com/home'], ['TikTok', 'https://www.tiktok.com/foryou'], ['Reels', 'https://www.instagram.com/reels/'], ['Shorts', 'https://www.youtube.com/shorts']];
+const SCROLL = { items: [], at: 0, secs: 0, pull: true, warned: 0 };
+try { const sv = JSON.parse(localStorage.getItem('zro.scroll') || '{}'); if (Array.isArray(sv.items)) SCROLL.items = sv.items.filter((x) => EMBEDS.some((e) => e.kind === x.kind) && /^[A-Za-z0-9_-]{1,40}$/.test(x.id)); SCROLL.pull = sv.pull !== false; } catch (e) { /* fresh */ }
+const saveScroll = () => { try { localStorage.setItem('zro.scroll', JSON.stringify({ items: SCROLL.items, pull: SCROLL.pull })); } catch (e) { /* not persisted */ } };
+function parseLinks(text) {
+  const out = [];
+  for (const raw of text.split(/\s+/)) for (const e of EMBEDS) { const m = raw.match(e.re); if (m) { out.push({ kind: e.kind, id: m[1], url: raw.slice(0, 300) }); break; } }
+  return out;
+}
+let doomP = null, doomT = 0, reelObs = null;
+function openFeed(label, url) {
+  const w = window.open(url, 'zro-scroll-' + label, `popup,width=430,height=${Math.min(940, screen.availHeight - 40)},left=${Math.max(0, screen.availWidth - 450)},top=20`);
+  if (!w) toast('Your browser blocked the pop-up. Allow pop-ups for Zro'); else act('you', `Opened ${label} in a side window`, 'you');
+}
+function slideFor(it, i) {
+  const e = EMBEDS.find((x) => x.kind === it.kind), sl = el('div', 'slide'); sl.dataset.i = i;
+  sl.append(el('span', 'src', e.label), el('div', 'ph', 'Loading…'));
+  return sl;
+}
+function mountAround(i) { // keep only the visible reel and its neighbours alive
+  document.querySelectorAll('.reel .slide').forEach((sl) => {
+    const k = +sl.dataset.i, it = SCROLL.items[k], has = sl.querySelector('iframe');
+    if (Math.abs(k - i) <= 1 && it && !has) {
+      const e = EMBEDS.find((x) => x.kind === it.kind), f = document.createElement('iframe');
+      f.src = e.src(it.id); f.loading = 'lazy'; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.title = `${e.label} post`;
+      f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation');
+      f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+      sl.querySelector('.ph')?.remove(); sl.append(f);
+    } else if (Math.abs(k - i) > 1 && has) { has.remove(); if (!sl.querySelector('.ph')) sl.append(el('div', 'ph', '…')); }
+  });
+  SCROLL.at = i;
+}
+function reelGo(d) { const r = $('.reel'); if (r) r.scrollBy({ top: d * r.clientHeight, behavior: RM.matches ? 'auto' : 'smooth' }); }
+function scrollStatus() {
+  const p = $('.jobpill'); if (!p) return;
+  p.hidden = !busy; if (busy && pending) p.lastChild.textContent = `${pending.label}${pending.sub ? ' · ' + pending.sub : ''}`;
+}
+function doomTick() {
+  clearInterval(doomT);
+  doomT = setInterval(() => {
+    if (page !== 'scroll' || document.hidden) return;
+    SCROLL.secs++; const m = Math.floor(SCROLL.secs / 60), b = $('.doom b'); if (b) b.textContent = `${m}:${String(SCROLL.secs % 60).padStart(2, '0')}`;
+    const lines = [[600, 'eyebrow-raise', '10 minutes. Just saying.'], [1200, 'facepalm', 'Bro. 20 minutes.'], [1800, 'mind-blown', 'Half an hour. Legendary.']];
+    for (const [t, mood, msg] of lines) if (SCROLL.secs === t && SCROLL.warned < t) { SCROLL.warned = t; doomP?.play(anim(mood, 'rest'), { loops: 2, then: { state: anim('vibing', 'rest') } }); toast(msg); }
+  }, 1000);
+}
+function pageScroll(b, P) {
+  const fd = el('div', 'feeds'); for (const [l, u] of FEEDS) fd.append(button(`Open ${l}`, null, () => openFeed(l, u)));
+  P.act.append(fd);
+  const wrap = el('div', 'scrollwrap'), phone = el('div', 'phone'), reel = el('div', 'reel');
+  phone.append(reel);
+  if (!SCROLL.items.length) {
+    const sl = el('div', 'slide'), bx = el('div', 'ph'); bx.style.padding = '28px';
+    bx.append(el('b', null, 'Nothing in your reel yet'), el('p', null, 'Paste X posts, TikToks, Reels or Shorts on the right, or open a full feed up top. It opens in a side window, signed in as you.'));
+    sl.append(bx); reel.append(sl);
+  } else SCROLL.items.forEach((it, i) => reel.append(slideFor(it, i)));
+  const r2 = el('div', 'rail2');
+  r2.append(button('↑', null, () => reelGo(-1)), button('↓', null, () => reelGo(1)));
+  const cur2 = SCROLL.items[SCROLL.at];
+  if (cur2) { const o = el('a', null, '↗'); o.href = cur2.url; o.target = '_blank'; o.rel = 'noopener noreferrer'; o.title = 'Open the original'; r2.append(o, button('✕', null, () => { SCROLL.items.splice(SCROLL.at, 1); SCROLL.at = Math.max(0, SCROLL.at - 1); saveScroll(); renderPage('scroll'); })); }
+  r2.querySelectorAll('button').forEach((x, i) => x.setAttribute('aria-label', ['Previous', 'Next', 'Remove'][i > 1 ? 2 : i]));
+  phone.append(r2);
+  const side = el('div'); side.style.cssText = 'display:flex;flex-direction:column;gap:14px';
+  const pill = el('div', 'jobpill'); pill.append(el('span', null, '⚙'), el('span', null, '')); pill.hidden = true; side.append(pill);
+  const add = el('form', 'card scard'), ta = el('textarea'); ta.placeholder = 'Paste links: x.com/…/status/…, tiktok.com/@…/video/…, instagram.com/reel/…, youtube.com/shorts/…'; ta.setAttribute('aria-label', 'Links to add');
+  const ab = el('button', 'btn', 'Add to my reel'); ab.type = 'submit';
+  add.append(el('h2', null, 'Your reel'), ta, ab, el('p', 'kv', `${SCROLL.items.length} in the reel · ↑ ↓ or J / K to scroll`));
+  add.addEventListener('submit', (e) => { e.preventDefault(); const got = parseLinks(ta.value); if (!got.length) return toast('No X, TikTok, Reels or Shorts links in there'); SCROLL.items.push(...got.filter((g) => !SCROLL.items.some((x) => x.kind === g.kind && x.id === g.id))); saveScroll(); toast(`Added ${got.length}`); renderPage('scroll'); });
+  const dc = el('div', 'card scard'), doom = el('div', 'doom'), dz = el('div', 'dz');
+  if (!doomP) { doomP = ZRO.player(); doomP.play(anim('vibing', 'rest')); } dz.append(doomP.sprite('12 2 188 190', 'Zro watching you scroll'));
+  const dt = el('div'); dt.append(el('small', null, 'Doom meter'), el('b', null, `${Math.floor(SCROLL.secs / 60)}:${String(SCROLL.secs % 60).padStart(2, '0')}`), el('small', null, 'Zro is judging, a little'));
+  doom.append(dz, dt);
+  const tg = el('div', 'tog'), tx = el('div'); tx.append(el('b', null, 'Pull me back'), el('small', null, 'When the crew finishes, Zro drags you back to your answer'));
+  const sw = button('', 'sw', () => { SCROLL.pull = !SCROLL.pull; saveScroll(); sw.setAttribute('aria-pressed', String(SCROLL.pull)); }); sw.setAttribute('aria-pressed', String(SCROLL.pull)); sw.setAttribute('aria-label', 'Pull me back');
+  tg.append(tx, sw); dc.append(doom, tg);
+  side.append(add, dc, el('p', 'kv boxed', 'Feeds open in their own window because X, TikTok and Instagram don’t allow their apps inside other sites. Single posts play here through their official embed players.'));
+  wrap.append(phone, side); b.append(wrap);
+  requestAnimationFrame(() => {
+    reelObs?.disconnect();
+    reelObs = new IntersectionObserver((ents) => { for (const en of ents) if (en.isIntersecting && en.intersectionRatio > 0.6) mountAround(+en.target.dataset.i); }, { root: reel, threshold: [0.6] });
+    reel.querySelectorAll('.slide[data-i]').forEach((sl) => reelObs.observe(sl));
+    if (SCROLL.at) reel.scrollTop = SCROLL.at * reel.clientHeight; mountAround(SCROLL.at);
+    scrollStatus();
+  });
+  doomTick();
+}
+function pullBack(agentKey, failed) {
+  if (page !== 'scroll' || !SCROLL.pull) return;
+  document.querySelectorAll('.reel iframe').forEach((f) => f.remove()); // stop the audio
+  const ov = el('div', 'pull'), c = el('div', 'card'), pz = el('div', 'pz'), pp = ZRO.player();
+  pz.append(pp.sprite('12 2 188 190', 'Zro')); pp.play(anim(failed ? 'facepalm' : 'mic-drop', 'wave'), { loops: 1, then: { state: anim('finger-guns', 'wave') } });
+  c.append(pz, el('h2', null, failed ? 'Something broke. Come look.' : 'Your answer just landed.'), el('p', null, `You doom scrolled for ${Math.max(1, Math.round(SCROLL.secs / 60))} min. Respect. Back to work?`));
+  const r = el('div', 'row2'); r.append(button('Take me there', 'btn', () => { ov.remove(); go('swarm'); select(agentKey); }), button('5 more minutes', 'btn alt', () => { ov.remove(); renderPage('scroll'); }));
+  c.append(r); ov.append(c); document.body.append(ov);
+  if (!RM.matches) c.animate([{ transform: 'scale(.6) translateY(40px)', opacity: 0 }, { transform: 'scale(1.05)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'steps(7, end)' });
+  r.firstChild.focus();
+}
+document.addEventListener('keydown', (e) => {
+  if (page !== 'scroll' || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); reelGo(1); }
+  if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); reelGo(-1); }
+});
+
+// ======================= SMART CONTRACTS, FUZZING & GPU DETECTION =======================
+let SC_ENV = null, SC_RUNNING = false, SC_PATH = '', SC_RUNS = 2048, SC_MATCH = '', SC_SEED = '', SC_LOG = [], SC_RESULTS = [], SC_RECEIPT = '';
+async function loadScEnv() {
+  if (!LIVE) return;
+  try {
+    SC_ENV = await (await api('/api/sc/env')).json();
+    if (SC_ENV?.hardware?.profile?.default_fuzz_runs) SC_RUNS = SC_ENV.hardware.profile.default_fuzz_runs;
+    if (page === 'contracts') renderPage('contracts');
+  } catch (e) { /* offline or preview */ }
+}
+async function runScTool(action) {
+  if (!LIVE) { toast('Start Zro server for live smart contract tools'); return; }
+  const p = SC_PATH.trim();
+  if (!p) { toast('Enter a local smart contract repo path first'); return; }
+  if (SC_RUNNING) { toast('A smart contract run is already in progress'); return; }
+  SC_RUNNING = true; SC_LOG = [`Starting ${action} on ${p}…`]; SC_RESULTS = []; SC_RECEIPT = '';
+  if (page === 'contracts') renderPage('contracts');
+  try {
+    await sse('/api/sc/run', { path: p, action, fuzz_runs: Number(SC_RUNS) || 1024, match_test: SC_MATCH.trim(), seed: SC_SEED.trim() }, (ev) => {
+      if (ev.type === 'sc_start') {
+        SC_LOG.push(`Frameworks: ${(ev.frameworks || []).join(', ') || 'generic'} · GPU: ${ev.gpu || 'CPU only'}`);
+      } else if (ev.type === 'sc_log') {
+        SC_LOG.push(ev.text);
+      } else if (ev.type === 'sc_result') {
+        SC_RESULTS.push(ev.result);
+        SC_LOG.push(`✓ ${ev.result.summary || ev.result.tool}`);
+      } else if (ev.type === 'sc_done') {
+        SC_RECEIPT = ev.receipt_digest || '';
+        SC_LOG.push(`Done in ${ev.secs}s · receipt sha256:${SC_RECEIPT.slice(0, 12)}`);
+        act('zro', `Smart contract ${action} finished (${SC_RECEIPT.slice(0, 12)})`, 'done');
+      } else if (ev.type === 'error') {
+        SC_LOG.push(`⚠ ${ev.text}`);
+        toast(ev.text.slice(0, 90));
+      }
+      if (page === 'contracts') renderPage('contracts');
+    });
+  } catch (e) {
+    SC_LOG.push(`⚠ ${e.message}`);
+    toast(e.message.slice(0, 90));
+  }
+  SC_RUNNING = false;
+  if (page === 'contracts') renderPage('contracts');
+}
+function pageContracts(b, P) {
+  P.act.append(button('Refresh GPU & tools', 'btn alt', async () => { await loadScEnv(); toast('Hardware & toolchain refreshed'); }));
+  if (!SC_ENV && LIVE) loadScEnv();
+
+  // 1. Hardware & GPU card
+  const hw = SC_ENV?.hardware;
+  const hwCard = el('section', 'card pcard');
+  hwCard.append(el('b', null, 'Hardware & GPU Accelerator Detection'));
+  if (hw) {
+    const gpuTxt = hw.has_gpu
+      ? hw.gpus.map((g) => `${g.name} (${g.backend}${g.compute_cap ? ' cc ' + g.compute_cap : ''}, ${g.vram_free_mb || '?'} / ${g.vram_total_mb || '?'} MiB free)`).join(' · ')
+      : 'No discrete GPU detected (CPU-threaded EVM fuzzing ready)';
+    hwCard.append(
+      el('p', 'muted', `GPU: ${gpuTxt}`),
+      el('p', 'muted', `CPU: ${hw.cpu_cores} cores · RAM: ${hw.mem_avail_gb} / ${hw.mem_total_gb} GiB free · Recommended: ${hw.profile.workers} threads, ${hw.profile.default_fuzz_runs} fuzz runs (deep: ${hw.profile.deep_fuzz_runs})`),
+      el('small', null, hw.profile.note)
+    );
+  } else {
+    hwCard.append(el('p', 'muted', LIVE ? 'Detecting GPU, CPU, RAM and fuzzing profile…' : 'Preview mode — run Zro server to detect local GPU & Foundry tools.'));
+  }
+  b.append(hwCard);
+
+  // 2. Local Repo Fuzzing & Audit Runner
+  const runCard = el('section', 'card pcard');
+  runCard.append(el('b', null, 'Local Smart Contract Audit & Fuzzing Runner'));
+  const form = el('div', 'row2');
+  form.style.flexWrap = 'wrap'; form.style.gap = '8px'; form.style.marginTop = '8px';
+  const pIn = el('input'); pIn.type = 'text'; pIn.placeholder = '~/Projects/my-defi-protocol'; pIn.value = SC_PATH;
+  pIn.style.flex = '2 1 240px'; pIn.style.padding = '8px 10px'; pIn.style.borderRadius = '10px'; pIn.style.border = '1px solid rgba(255,255,255,.15)'; pIn.style.background = 'rgba(0,0,0,.25)'; pIn.style.color = 'inherit';
+  pIn.addEventListener('input', () => { SC_PATH = pIn.value; });
+  const rIn = el('input'); rIn.type = 'number'; rIn.min = '32'; rIn.max = '100000'; rIn.value = String(SC_RUNS); rIn.title = 'Foundry fuzz runs';
+  rIn.style.width = '96px'; rIn.style.padding = '8px'; rIn.style.borderRadius = '10px'; rIn.style.border = '1px solid rgba(255,255,255,.15)'; rIn.style.background = 'rgba(0,0,0,.25)'; rIn.style.color = 'inherit';
+  rIn.addEventListener('input', () => { SC_RUNS = rIn.value; });
+  const mIn = el('input'); mIn.type = 'text'; mIn.placeholder = '--match-test (optional)'; mIn.value = SC_MATCH;
+  mIn.style.flex = '1 1 140px'; mIn.style.padding = '8px 10px'; mIn.style.borderRadius = '10px'; mIn.style.border = '1px solid rgba(255,255,255,.15)'; mIn.style.background = 'rgba(0,0,0,.25)'; mIn.style.color = 'inherit';
+  mIn.addEventListener('input', () => { SC_MATCH = mIn.value; });
+  const sIn = el('input'); sIn.type = 'text'; sIn.placeholder = 'seed (0x...)'; sIn.value = SC_SEED;
+  sIn.style.width = '110px'; sIn.style.padding = '8px 10px'; sIn.style.borderRadius = '10px'; sIn.style.border = '1px solid rgba(255,255,255,.15)'; sIn.style.background = 'rgba(0,0,0,.25)'; sIn.style.color = 'inherit';
+  sIn.addEventListener('input', () => { SC_SEED = sIn.value; });
+  form.append(pIn, rIn, mIn, sIn);
+
+  const btns = el('div', 'row2');
+  btns.style.flexWrap = 'wrap'; btns.style.gap = '8px'; btns.style.marginTop = '10px';
+  for (const [actId, label, cls] of [
+    ['audit', 'Built-in SC Audit', 'btn'],
+    ['fuzz', 'Forge Fuzz', 'btn'],
+    ['invariant', 'Forge Invariants', 'btn alt'],
+    ['suite', 'Full SC Suite', 'btn alt'],
+  ]) {
+    const bt = button(SC_RUNNING ? 'Running…' : label, cls, () => runScTool(actId));
+    bt.disabled = SC_RUNNING || !LIVE;
+    btns.append(bt);
+  }
+  const huntBtn = button('Send to Zro Bug Hunt', 'btn alt', () => {
+    const p = SC_PATH.trim();
+    if (!p) { toast('Enter a repo path first'); return; }
+    go('swarm'); select('zro'); setMode('hunt');
+    $('#txt').value = `Bug hunt the smart contracts in ${p} for reentrancy, access control, oracle manipulation, signature replay, and invariant violations. Propose Foundry fuzz & invariant tests.`;
+    grow(); $('#txt').focus();
+  });
+  btns.append(huntBtn);
+  runCard.append(form, btns);
+
+  if (SC_LOG.length) {
+    const lcd = el('div', 'lcd');
+    lcd.style.marginTop = '12px';
+    lcd.textContent = SC_LOG.slice(-12).join('\n');
+    runCard.append(lcd);
+  }
+  for (const r of SC_RESULTS) {
+    const box = el('div'); box.style.marginTop = '10px'; box.style.padding = '10px'; box.style.borderRadius = '10px'; box.style.background = 'rgba(0,0,0,.22)';
+    box.append(el('b', null, `${r.tool} — ${r.summary || ''}`));
+    if (r.findings && r.findings.length) {
+      const ul = el('ul'); ul.style.margin = '6px 0 0 18px'; ul.style.fontSize = '12px';
+      for (const f of r.findings.slice(0, 15)) {
+        ul.append(el('li', null, `[${f.severity}] ${f.rule} @ ${f.file}:${f.line} — ${f.description}`));
+      }
+      box.append(ul);
+    }
+    if (r.cases && r.cases.length) {
+      const ul = el('ul'); ul.style.margin = '6px 0 0 18px'; ul.style.fontSize = '12px';
+      for (const c of r.cases.slice(0, 15)) {
+        const extra = c.fuzz_runs ? ` (${c.fuzz_runs} runs)` : '';
+        ul.append(el('li', null, `[${c.status}] ${c.test}${extra}${c.reason ? ' — ' + c.reason : ''}`));
+      }
+      box.append(ul);
+    }
+    if (r.error) box.append(el('p', 'muted', r.error));
+    runCard.append(box);
+  }
+  b.append(runCard);
+
+  // 3. Smart Contract Toolchain Grid
+  const tools = SC_ENV?.tools || [];
+  if (tools.length) {
+    const grid = el('div', 'cards');
+    for (const t of tools) {
+      const c = el('div', 'card pcard');
+      const head = el('div', 'who');
+      const info = el('div');
+      info.append(el('b', null, t.name), el('small', null, t.role));
+      const badge = el('span', 'chip', t.installed ? 'Installed' : 'Missing');
+      badge.style.marginLeft = 'auto';
+      head.append(info, badge);
+      c.append(head, el('p', 'muted', t.installed ? (t.version || t.path) : `Install: ${t.install}`));
+      grid.append(c);
+    }
+    b.append(grid);
+  }
+}
+
+// ---- wiring ----
+makePages();
+document.querySelectorAll('.rail [data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
+const mark = $('.rail .mark');
+mark.addEventListener('click', () => { go('swarm'); if (!RM.matches) mark.animate([{ transform: 'none' }, { transform: 'rotate(360deg) scale(1.15)' }], { duration: 520, easing: 'steps(8, end)' }); });
+mark.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mark.click(); } });
+$('.orb').addEventListener('click', () => toast('Local profile · no account needed'));
+act('zro', 'Zro came online', 'done');
+setTimeout(() => { loadMaps(); loadScEnv(); }, 0);
+
+select('zro');
+initLive();
+ZRO.play('wave', { loops: 3, then: { state: 'rest' } });
+</script>
+</body>
+</html>

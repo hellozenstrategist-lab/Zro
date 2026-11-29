@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+data/
+dist/
+*.zro-tmp
+.zro-*
+# reference images that aren't ours to publish
+ref/discord-channels.*
+ref/glass-dashboard.*
+ref/sky-frame.*
+tools/rev-*.png
+tools/sheet-*.png

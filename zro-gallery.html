@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zro moods</title>
+<style>
+:root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}body{margin:0;background:#0b0f10}
+header{position:sticky;top:0;z-index:2;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px 20px;background:rgba(11,15,16,.9);backdrop-filter:blur(12px);border-bottom:1px solid #1c2426}
+h1{margin:0;font-size:20px;letter-spacing:-.03em}h1 span{color:#8a9699;font-weight:500;font-size:14px;margin-left:8px}
+input{flex:1;min-width:180px;max-width:320px;height:36px;border-radius:10px;border:1px solid #2a3437;background:#121819;color:#fff;padding:0 12px;font:inherit}
+.cats{display:flex;gap:6px;flex-wrap:wrap}
+.cats button{height:30px;padding:0 12px;border-radius:999px;border:1px solid #2a3437;background:transparent;color:#c7d0d2;font:600 12px/1 inherit;cursor:pointer}
+.cats button[aria-pressed=true]{background:#fff;color:#000;border-color:#fff}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:16px 20px 40px}
+figure{margin:0;background:#141b1c;border:1px solid #1f2829;border-radius:16px;padding:8px;cursor:pointer}
+figure:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.stage{background:#f3ecdc;border-radius:11px;aspect-ratio:1}.stage svg{width:100%;height:100%;display:block}
+figcaption{padding:8px 4px 2px;font-size:13px;font-weight:650}figcaption small{display:block;color:#8a9699;font-weight:500;font-size:11.5px;margin-top:2px}
+/* sheet mode: every frame of every animation, for review screenshots */
+.sheet{display:block;padding:10px;background:#fff;color:#000}
+.sheet .row{display:flex;align-items:center;gap:4px;margin-bottom:4px}
+.sheet .row b{width:120px;flex:none;font-size:11px;font-family:ui-monospace,monospace}
+.sheet .cell{width:132px;height:132px;flex:none;background:#f3ecdc;border:1px solid #ddd}
+.sheet .cell svg{width:100%;height:100%}
+</style>
+</head>
+<body>
+<script src="zro-engine.js"></script>
+<script src="zro-pack-core.js"></script>
+<script>
+// Packs to load: ?packs=a,b  (defaults to every pack listed here that exists)
+const PACKS = ['a', 'b', 'c', 'd'];
+const want = (new URLSearchParams(location.search).get('packs') || PACKS.join(',')).split(',').filter(Boolean);
+for (const p of want) document.write(`<script src="zro-pack-${p}.js" onerror="console.warn('missing pack ${p}')"><\/script>`);
+</script>
+<script>
+const qs = new URLSearchParams(location.search);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const only = qs.get('only') ? qs.get('only').split(',') : null;
+const list = ZRO.list().filter((a) => !only || only.includes(a.name) || only.includes(a.cat));
+
+if (qs.has('sheet')) {
+  // static contact sheet: one row per animation, one cell per frame (no animation, no boil variation)
+  const wrap = el('div', 'sheet'); document.body.append(wrap);
+  for (const a of list) {
+    const row = el('div', 'row'); row.append(el('b', null, `${a.name}\n${a.fps}fps`)); row.firstChild.style.whiteSpace = 'pre';
+    const frames = ZRO.states[a.name].frames({});
+    frames.forEach((f, i) => { const c = el('div', 'cell'); const p = ZRO.player(); c.append(p.sprite('0 0 200 200')); p.still(a.name, i); row.append(c); });
+    wrap.append(row);
+  }
+} else {
+  const head = el('header'); const h1 = el('h1', null, 'Zro moods'); h1.append(el('span', null, `${list.length} animations`));
+  const search = el('input'); search.type = 'search'; search.placeholder = 'Search moods…'; search.setAttribute('aria-label', 'Search moods');
+  const cats = el('div', 'cats'); const allCats = ['all', ...new Set(list.map((a) => a.cat))]; let cat = 'all';
+  head.append(h1, search, cats); document.body.append(head);
+  const main = el('main'); document.body.append(main);
+  const tiles = list.map((a) => {
+    const fig = el('figure'); fig.tabIndex = 0; fig.dataset.name = a.name; fig.dataset.cat = a.cat;
+    const st = el('div', 'stage'); const p = ZRO.player(); st.append(p.sprite('0 0 200 200', `Zro: ${a.label}`)); p.play(a.name);
+    const cap = el('figcaption', null, a.label); cap.append(el('small', null, `${a.name} · ${a.cat}`));
+    fig.append(st, cap); main.append(fig); return { fig, a, p };
+  });
+  // only animate tiles on screen
+  const io = new IntersectionObserver((es) => es.forEach((e) => { const t = tiles.find((x) => x.fig === e.target); e.isIntersecting ? t.p.resume() : t.p.pause(); }));
+  tiles.forEach((t) => io.observe(t.fig));
+  function apply() { const q = search.value.toLowerCase(); tiles.forEach((t) => { t.fig.hidden = !((cat === 'all' || t.a.cat === cat) && (`${t.a.name} ${t.a.label} ${t.a.cat}`.toLowerCase().includes(q))); }); }
+  for (const c of allCats) { const b = el('button', null, c); b.setAttribute('aria-pressed', String(c === cat)); b.onclick = () => { cat = c; cats.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); apply(); }; cats.append(b); }
+  search.addEventListener('input', apply);
+}
+</script>
+</body>
+</html>
