@@ -206,7 +206,9 @@ def save_job(vault: Path, job: dict, names: dict, vias: dict) -> Path:
             body.append(f"> - **{who_obj}**: {reason}")
         body.append("")
     kinds = {"brief": ("note", "brief"), "proposal": ("abstract", "isolated proposal"), "compare": ("info", "bounded comparison"),
-             "draft": ("example", "draft D_1"), "revision": ("example", "revision D_2"), "review": ("check", "review"), "sub": ("tip", "sub-agent")}
+             "draft": ("example", "draft D_1"), "revision": ("example", "revision D_2"), "review": ("check", "review"), "sub": ("tip", "sub-agent"),
+             "scout": ("abstract", "1. Scout"), "legit_check": ("check", "2. Legitimacy check"), "online_dup": ("info", "3. Online dup check"),
+             "vault_dup": ("note", "4. Obsidian vault check"), "final_qc": ("success", "5. Final QC & report")}
     for s in job["steps"]:
         c, label = kinds.get(s["kind"], ("note", s["kind"]))
         if s.get("verdict") == "revise":

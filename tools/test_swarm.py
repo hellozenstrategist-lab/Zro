@@ -267,6 +267,8 @@ def test_http_sse_server_fake_mode():
             evs = sse("/api/run", {"agent": "zro", "mode": "hunt", "text": f"Bug hunt {repo} for auth bypasses"})
             types = [e["type"] for e in evs]
             assert "jev_route" in types and "receipt" in types and "ledger" in types and "gate" in types and "message" in types and "done" in types
+            stages = [e.get("stage") for e in evs if e["type"] == "route_stage"]
+            assert stages == ["scout", "legit", "online_dup", "vault_dup", "final_qc", "handoff"], f"unexpected 5-stage order: {stages}"
             rcpt = next(e for e in evs if e["type"] == "receipt")
             assert rcpt["outcome"] == "ready_for_human" and rcpt["chain_valid"] is True
 

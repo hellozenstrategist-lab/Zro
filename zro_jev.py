@@ -213,10 +213,10 @@ class JevRouter:
             "You are Jev, the fast AI command & message router for the Zro multi-agent Anti Convergence swarm.\n"
             "Your job is to inspect the user's request and output ONLY a single valid JSON object (no markdown fences) "
             "deciding how commands and tailored directives are routed to the 4 crew agents:\n"
-            f"- neon ({names.get('neon', 'Nyx')}): Builder & Mechanism Explorer (mechanisms, code paths, fixes, fuzz test ideas)\n"
-            f"- claude ({names.get('claude', 'Sol')}): Framer & Invariant Analyst (scope, trust boundaries, invariants, authority)\n"
-            f"- grok ({names.get('grok', 'Vex')}): Skeptic & Falsifier (counterexamples, blockers, false-positive traps)\n"
-            f"- gpt ({names.get('gpt', 'Ace')}): Verifier & Impact Auditor (source-observed vs leads, reproduction, negative controls, impact)\n\n"
+            f"- neon ({names.get('neon', 'Nyx')}): Stage 1 Scout — scouts target/codebase/contracts for concrete candidate bugs\n"
+            f"- claude ({names.get('claude', 'Sol')}): Stage 2 Legitimacy Verifier — checks if scouted leads are real, reachable, and not false positives\n"
+            f"- grok ({names.get('grok', 'Vex')}): Stage 3 Online Duplication Checker — checks public advisories, CVEs, GitHub issues & audit reports for duplicates\n"
+            f"- gpt ({names.get('gpt', 'Ace')}): Stage 4 Obsidian Vault Checker — checks prior notes & Zro/Jobs in the user's Obsidian vault for duplicates\n\n"
             "JSON schema:\n"
             '{"mode": "delegate|hunt", "topology": "sparse_ring|partial_pair|full", '
             '"sc_action": "none|audit|fuzz|invariant|suite", '

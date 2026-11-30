@@ -26,6 +26,8 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Callable
 
@@ -1137,5 +1139,412 @@ def run_swarm_protocol(
         "steps": steps,
         "final": display_text,
         "model": final_model,
+        "secs": secs,
+    }
+
+
+# ---------------------------------------------------------------- 5-Stage Bug-Hunt Pipeline
+# Stage 1: Nyx (neon)   -> Scout
+# Stage 2: Sol (claude) -> Legitimacy Check
+# Stage 3: Vex (grok)   -> Online Duplication Check
+# Stage 4: Ace (gpt)    -> Obsidian Vault Check
+# Stage 5: Zro (lead)   -> Final QC & Report
+
+def online_dup_search(query: str, fake: bool = False, limit: int = 5) -> list[dict]:
+    """Lightweight public advisory / GitHub / DuckDuckGo search for Stage 3 online duplicate checks."""
+    if fake:
+        return [{"source": "fake-web", "title": f"No exact public duplicate matched for: {query[:60]}", "url": ""}]
+    q = re.sub(r"\s+", " ", query).strip()[:140]
+    if not q:
+        return []
+    hits: list[dict] = []
+    # 1. GitHub Global Security Advisories (public unauthenticated endpoint, rate-limited gracefully)
+    try:
+        url = "https://api.github.com/advisories?" + urllib.parse.urlencode({"per_page": str(limit), "q": q})
+        req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "Zro-DupCheck/1.0"})
+        with urllib.request.urlopen(req, timeout=7) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+        if isinstance(rows, list):
+            for r in rows[:limit]:
+                hits.append({
+                    "source": "github-advisory",
+                    "id": r.get("ghsa_id") or r.get("cve_id") or "",
+                    "title": str(r.get("summary") or "")[:140],
+                    "url": str(r.get("html_url") or ""),
+                })
+    except Exception:
+        pass
+    # 2. GitHub public issues/PRs search for known bug reports
+    try:
+        url = "https://api.github.com/search/issues?" + urllib.parse.urlencode({"q": f"{q} vulnerability OR bug", "per_page": str(limit)})
+        req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "Zro-DupCheck/1.0"})
+        with urllib.request.urlopen(req, timeout=7) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for r in (data.get("items") or [])[:limit]:
+            hits.append({
+                "source": "github-issue",
+                "title": str(r.get("title") or "")[:140],
+                "url": str(r.get("html_url") or ""),
+            })
+    except Exception:
+        pass
+    return hits[:8]
+
+
+def _verdict_tag(text: str, positive_words: tuple[str, ...]) -> str:
+    head = re.sub(r"^[*#\s`>-]+", "", (text.strip().splitlines()[0] if text.strip() else "")).upper()
+    return "pass" if any(head.startswith(w) for w in positive_words) else "revise"
+
+
+def run_hunt_pipeline(
+    *,
+    task: str,
+    mode: str,
+    lead: str,
+    names: dict[str, str],
+    vias: dict[str, str],
+    context_block: str,
+    surface_info: dict | None,
+    call_cli: Callable[[str, str], dict],
+    emit: Callable[[dict], None],
+    get_injected: Callable[[str], str],
+    get_all_subs: Callable[[], str],
+    remember: Callable[[str, str, str], None],
+    mark_done: Callable[[str], None],
+    set_draft: Callable[[str], None],
+    vault_search_fn: Callable[[str], list[dict]],
+    data_dir: Path,
+    dispatch_directives: dict[str, str] | None = None,
+    jev_route: dict | None = None,
+    turbo: bool = False,
+    fake: bool = False,
+) -> dict:
+    """Execute Zro's 5-stage bug-hunting pipeline:
+    1. Scout (Nyx) -> 2. Legitimacy Check (Sol) -> 3. Online Duplicate Check (Vex) ->
+    4. Obsidian Vault Check (Ace) -> 5. Final QC & Report (Zro).
+    """
+    t0 = time.time()
+    case_id = f"hunt-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+    ledger = SwarmLedger(case_id=case_id, emit=emit)
+    directives = dispatch_directives or {}
+    steps: list[dict] = []
+    tool_rule = (
+        "ANTIGRAVITY TURBO MODE: You have full autonomous tool access in the working directory."
+        if turbo else
+        "Answer in plain text (no tool use)."
+    )
+
+    emit({"type": "route_stage", "stage": "scout", "pipeline": "hunt5", "mode": mode})
+    ledger.append("case_seeded", "governor", {
+        "mode": mode,
+        "pipeline": "hunt_5stage",
+        "execution_mode": "antigravity_turbo" if turbo else "sandboxed",
+        "protocol": PROTOCOL_VERSION,
+        "task_digest": sha256_hex(task),
+        "summary": f"5-stage hunt seeded ({'⚡ AntiGravity' if turbo else 'Bug Hunt'})",
+    })
+    ledger.set_gate("Scope Admission", "passed", "Operator bug-hunt task admitted")
+    if surface_info:
+        ledger.set_gate("Surface Mapping", "passed", surface_info.get("summary", "Surface mapped")[:140])
+    else:
+        ledger.set_gate("Surface Mapping", "active", "Text-only target (no local repo surface)")
+    if jev_route:
+        ledger.append("jev_dispatch", "governor", {
+            "source": jev_route.get("source", ""),
+            "model": jev_route.get("model", ""),
+            "rationale": jev_route.get("rationale", ""),
+            "summary": f"Jev routed 5-stage hunt ({jev_route.get('source', 'jev')})",
+        })
+    remember("zro", "User", task)
+
+    # ---------------- STAGE 1: SCOUT (Nyx / neon) ----------------
+    emit({"type": "status", "agent": "neon", "anim": "scanning", "fallback": "work",
+          "label": f"1/5 · {names['neon']} is scouting", "sub": f"Finding candidate bugs · {vias['neon']}"})
+    emit({"type": "handoff", "from": "zro", "to": "neon",
+          "text": directives.get("neon") or f"Scout the target for concrete vulnerability leads: {task[:220]}"})
+    s1_prompt = (
+        f"You are {names['neon']}, Stage 1 SCOUT in the Zro 5-stage bug-hunting pipeline.\n"
+        f"Your ONLY job is to scout the target and surface concrete, high-signal vulnerability hypotheses.\n"
+        + (f"Jev command for you: {directives['neon']}\n\n" if directives.get("neon") else "\n")
+        + f"{context_block}{get_injected('neon')}"
+        f"Target / Task:\n{clip_bytes(task, MAX_TASK_BYTES)}\n\n"
+        f"List your top candidate bug leads (max 280 words). For each candidate, include a line:\n"
+        f"CLAIM: <short title> | <file:line or component> | <Source-observed or Model lead> | <Conditional mechanism or Bounded impact supported>\n"
+        f"{tool_rule}"
+    )
+    t_s1 = time.time()
+    scout_out = call_cli("neon", s1_prompt)
+    scout_text = scout_out["text"].strip()
+    set_draft(scout_text)
+    remember("neon", "Zro (Scout)", task[:500])
+    remember("neon", names["neon"], scout_text)
+    parse_claims(scout_text, names["neon"], ledger.claims)
+    steps.append({"agent": "neon", "kind": "scout", "text": scout_text})
+    emit({"type": "agent_note", "agent": "neon", "stage": "scout", "text": scout_text})
+    mark_done("neon")
+    ledger.append("scout_completed", "model:neon", {
+        "reply_digest": sha256_hex(scout_text),
+        "claims_found": len(ledger.claims),
+        "secs": round(time.time() - t_s1, 1),
+        "summary": f"{names['neon']} scouted {len(ledger.claims)} claim(s)",
+    })
+    if ledger.claims:
+        emit({"type": "claims", "claims": list(ledger.claims.values())})
+
+    # ---------------- STAGE 2: LEGITIMACY CHECK (Sol / claude) ----------------
+    emit({"type": "route_stage", "stage": "legit", "pipeline": "hunt5"})
+    emit({"type": "status", "agent": "claude", "anim": "reviewing", "fallback": "work",
+          "label": f"2/5 · {names['claude']} checking legitimacy", "sub": f"Verifying real root cause & reachability · {vias['claude']}"})
+    emit({"type": "dm", "from": "neon", "to": "claude", "text": f"Scouted {len(ledger.claims) or 1} lead(s) — verify if legit."})
+    s2_prompt = (
+        f"You are {names['claude']}, Stage 2 LEGITIMACY VERIFIER in the Zro 5-stage bug-hunting pipeline.\n"
+        f"Your job is to rigorously verify whether {names['neon']}'s scouted finding(s) are LEGIT or FALSE POSITIVES.\n"
+        f"Check: does the mechanism actually exist, is it reachable by an attacker, what security invariant breaks, and what negative controls are needed?\n"
+        + (f"Jev command for you: {directives['claude']}\n\n" if directives.get("claude") else "\n")
+        + f"{context_block}{get_injected('claude')}"
+        f"Target / Task:\n{clip_bytes(task, 1800)}\n\n"
+        f"Stage 1 Scout report from {names['neon']}:\n{clip_bytes(scout_text, MAX_REPLY_BYTES)}\n\n"
+        f"Start your reply with LEGIT or REJECT, then state clearly for each claim whether it is legit, reachable, or a false positive (max 240 words).\n"
+        f"{tool_rule}"
+    )
+    t_s2 = time.time()
+    legit_out = call_cli("claude", s2_prompt)
+    legit_text = legit_out["text"].strip()
+    legit_verdict = _verdict_tag(legit_text, ("LEGIT", "PASS", "VALID", "CONFIRMED", "ACCEPT"))
+    remember("claude", f"{names['neon']} scout", scout_text[:600])
+    remember("claude", names["claude"], legit_text)
+    steps.append({"agent": "claude", "kind": "legit_check", "text": legit_text, "verdict": legit_verdict})
+    emit({"type": "agent_note", "agent": "claude", "stage": "legit", "text": legit_text, "verdict": legit_verdict})
+    mark_done("claude")
+    ledger.set_gate("Invariant Definition", "passed" if legit_verdict == "pass" else "active",
+                    f"{names['claude']} legitimacy check: {'LEGIT' if legit_verdict == 'pass' else 'REJECTED'}")
+    ledger.set_gate("Reachability", "passed" if legit_verdict == "pass" else "active",
+                    f"Legitimacy verdict: {legit_verdict.upper()}")
+    ledger.append("legit_checked", "model:claude", {
+        "verdict": legit_verdict,
+        "reply_digest": sha256_hex(legit_text),
+        "secs": round(time.time() - t_s2, 1),
+        "summary": f"{names['claude']} legitimacy: {'LEGIT' if legit_verdict == 'pass' else 'REJECT'}",
+    })
+
+    # ---------------- STAGE 3: ONLINE DUPLICATION CHECK (Vex / grok) ----------------
+    emit({"type": "route_stage", "stage": "online_dup", "pipeline": "hunt5"})
+    emit({"type": "status", "agent": "grok", "anim": "scanning", "fallback": "work",
+          "label": f"3/5 · {names['grok']} checking online duplicates", "sub": f"Searching public advisories & issues · {vias['grok']}"})
+    emit({"type": "dm", "from": "claude", "to": "grok", "text": f"Legitimacy: {'LEGIT' if legit_verdict == 'pass' else 'CONTESTED'} — run online duplication check."})
+    dup_query = " ".join([c["title"] for c in list(ledger.claims.values())[:2]]) or task[:100]
+    web_hits = online_dup_search(dup_query, fake=fake)
+    web_block = (
+        "Live online advisory/issue search results:\n"
+        + "\n".join(f"- [{h['source']}] {h.get('id', '')} {h['title']} {h.get('url', '')}".strip() for h in web_hits)
+        + "\n\n"
+    ) if web_hits else "Live online search returned 0 matching public advisories/issues.\n\n"
+    s3_prompt = (
+        f"You are {names['grok']}, Stage 3 ONLINE DUPLICATION CHECKER in the Zro 5-stage bug-hunting pipeline.\n"
+        f"Your job is to determine whether the scouted & triaged finding(s) are ALREADY KNOWN / PUBLIC DUPLICATES online "
+        f"(CVEs, GHSA, public GitHub issues/PRs, Code4rena/Sherlock/Immunefi/Solodit reports, or well-known design issues).\n"
+        + (f"Jev command for you: {directives['grok']}\n\n" if directives.get("grok") else "\n")
+        + f"{web_block}{get_injected('grok')}"
+        f"Target / Task:\n{clip_bytes(task, 1400)}\n\n"
+        f"Scout report ({names['neon']}):\n{clip_bytes(scout_text, 1400)}\n\n"
+        f"Legitimacy check ({names['claude']}):\n{clip_bytes(legit_text, 1200)}\n\n"
+        f"Start your reply with NOVEL or DUPLICATE, cite any matching advisory/issue/URL or explain why it appears novel (max 220 words).\n"
+        f"{tool_rule}"
+    )
+    t_s3 = time.time()
+    online_out = call_cli("grok", s3_prompt)
+    online_text = online_out["text"].strip()
+    online_verdict = _verdict_tag(online_text, ("NOVEL", "UNIQUE", "PASS", "NEW", "ACCEPT"))
+    remember("grok", "Online dup check", dup_query[:300])
+    remember("grok", names["grok"], online_text)
+    steps.append({"agent": "grok", "kind": "online_dup", "text": online_text, "verdict": online_verdict})
+    emit({"type": "agent_note", "agent": "grok", "stage": "online_dup", "text": online_text, "verdict": online_verdict})
+    mark_done("grok")
+    ledger.append("online_dup_checked", "model:grok", {
+        "verdict": online_verdict,
+        "web_hits": len(web_hits),
+        "reply_digest": sha256_hex(online_text),
+        "secs": round(time.time() - t_s3, 1),
+        "summary": f"{names['grok']} online dup: {'NOVEL' if online_verdict == 'pass' else 'DUPLICATE'} ({len(web_hits)} hit(s))",
+    })
+
+    # ---------------- STAGE 4: OBSIDIAN VAULT CHECK (Ace / gpt) ----------------
+    emit({"type": "route_stage", "stage": "vault_dup", "pipeline": "hunt5"})
+    emit({"type": "status", "agent": "gpt", "anim": "reading-docs", "fallback": "work",
+          "label": f"4/5 · {names['gpt']} checking Obsidian vault", "sub": f"Checking prior notes & jobs · {vias['gpt']}"})
+    emit({"type": "dm", "from": "grok", "to": "gpt", "text": f"Online check: {'NOVEL' if online_verdict == 'pass' else 'DUPLICATE'} — check Obsidian vault."})
+    vault_hits = vault_search_fn(dup_query + " " + task[:160])
+    if vault_hits:
+        emit({"type": "vault", "notes": [{"title": h["title"], "note": h["note"], "uri": h["uri"]} for h in vault_hits]})
+        vault_block = (
+            "Matching notes found in the user's Obsidian vault (including prior Zro/Jobs):\n"
+            + "\n".join(f"- [[{h['note']}]]: …{h['snippet'][:240]}…" for h in vault_hits)
+            + "\n\n"
+        )
+    else:
+        vault_block = "Obsidian vault check: no matching prior notes or Zro job reports found (or no vault connected).\n\n"
+    s4_prompt = (
+        f"You are {names['gpt']}, Stage 4 OBSIDIAN VAULT CHECKER in the Zro 5-stage bug-hunting pipeline.\n"
+        f"Your job is to check the user's Obsidian vault matches below and determine whether this bug/root-cause was ALREADY "
+        f"recorded, reported, or killed in a previous session.\n"
+        + (f"Jev command for you: {directives['gpt']}\n\n" if directives.get("gpt") else "\n")
+        + f"{vault_block}{get_injected('gpt')}"
+        f"Scout report ({names['neon']}):\n{clip_bytes(scout_text, 1200)}\n\n"
+        f"Legitimacy ({names['claude']}): {legit_verdict.upper()} | Online dup ({names['grok']}): {online_verdict.upper()}\n\n"
+        f"Start your reply with NEW_TO_VAULT or VAULT_DUPLICATE, citing any matching [[note]] if already covered (max 200 words).\n"
+        f"{tool_rule}"
+    )
+    t_s4 = time.time()
+    vault_out = call_cli("gpt", s4_prompt)
+    vault_text = vault_out["text"].strip()
+    vault_verdict = _verdict_tag(vault_text, ("NEW_TO_VAULT", "NEW", "NOVEL", "CLEAR", "PASS", "ACCEPT"))
+    remember("gpt", "Vault dup check", dup_query[:300])
+    remember("gpt", names["gpt"], vault_text)
+    steps.append({"agent": "gpt", "kind": "vault_dup", "text": vault_text, "verdict": vault_verdict})
+    emit({"type": "agent_note", "agent": "gpt", "stage": "vault_dup", "text": vault_text, "verdict": vault_verdict})
+    mark_done("gpt")
+    novel_ok = (online_verdict == "pass" and vault_verdict == "pass")
+    ledger.set_gate("Novelty and Duplicate Analysis", "passed" if novel_ok else "active",
+                    f"Online: {'NOVEL' if online_verdict == 'pass' else 'DUP'} · Vault: {'NEW' if vault_verdict == 'pass' else 'DUP'}")
+    ledger.append("vault_dup_checked", "model:gpt", {
+        "verdict": vault_verdict,
+        "vault_hits": len(vault_hits),
+        "reply_digest": sha256_hex(vault_text),
+        "secs": round(time.time() - t_s4, 1),
+        "summary": f"{names['gpt']} vault check: {'NEW' if vault_verdict == 'pass' else 'IN VAULT'} ({len(vault_hits)} match(es))",
+    })
+
+    # ---------------- STAGE 5: FINAL QC & REPORT (Zro / lead) ----------------
+    emit({"type": "route_stage", "stage": "final_qc", "pipeline": "hunt5"})
+    emit({"type": "status", "agent": "zro", "anim": "work",
+          "label": "5/5 · Zro running Final QC & report", "sub": "Packaging verified human-ready report"})
+    qc_prompt = (
+        f"You are Zro, Stage 5 FINAL QC & REPORTER in the Zro 5-stage bug-hunting pipeline.\n"
+        f"Review all 4 upstream stages and produce the clean, executive bug-hunt report for the human researcher.\n\n"
+        f"Task:\n{clip_bytes(task, 1600)}\n\n"
+        f"1. SCOUT ({names['neon']}):\n{clip_bytes(scout_text, 1400)}\n\n"
+        f"2. LEGITIMACY CHECK ({names['claude']} · {'LEGIT' if legit_verdict == 'pass' else 'REJECT'}):\n{clip_bytes(legit_text, 1200)}\n\n"
+        f"3. ONLINE DUP CHECK ({names['grok']} · {'NOVEL' if online_verdict == 'pass' else 'DUPLICATE'}):\n{clip_bytes(online_text, 1000)}\n\n"
+        f"4. OBSIDIAN VAULT CHECK ({names['gpt']} · {'NEW' if vault_verdict == 'pass' else 'VAULT_DUP'}):\n{clip_bytes(vault_text, 1000)}\n\n"
+        f"{get_all_subs()}"
+        f"Start with QC_PASS or QC_BLOCK, then deliver the structured final report: "
+        f"(a) Verified novel findings (with claim IDs & file:line), "
+        f"(b) Any rejected/duplicate findings & why, "
+        f"(c) Exact next reproduction/verification steps for human review (max 380 words).\n"
+        f"{tool_rule}"
+    )
+    t_s5 = time.time()
+    qc_out = call_cli(lead, qc_prompt)
+    qc_text = qc_out["text"].strip()
+    qc_verdict = _verdict_tag(qc_text, ("QC_PASS", "PASS", "READY", "ACCEPT"))
+    steps.append({"agent": "zro", "kind": "final_qc", "text": qc_text, "verdict": qc_verdict})
+
+    objections: dict[str, str] = {}
+    if legit_verdict != "pass":
+        objections[names["claude"]] = f"Legitimacy check rejected/flagged: {legit_text[:180]}"
+    if online_verdict != "pass":
+        objections[names["grok"]] = f"Online duplicate detected: {online_text[:180]}"
+    if vault_verdict != "pass":
+        objections[names["gpt"]] = f"Obsidian vault duplicate detected: {vault_text[:180]}"
+    if qc_verdict != "pass":
+        objections["Zro (Final QC)"] = f"Final QC blocked report: {qc_text[:180]}"
+
+    outcome = "ready_for_human" if not objections else "blocked"
+    ledger.set_gate("Reportability", "passed" if outcome == "ready_for_human" else "active", f"Pipeline outcome: {outcome}")
+    ledger.set_gate("Final QC and Packaging", "passed" if qc_verdict == "pass" else "active",
+                    f"Zro Final QC: {'QC_PASS' if qc_verdict == 'pass' else 'QC_BLOCK'}")
+    ledger.append("final_qc_completed", "governor", {
+        "outcome": outcome,
+        "qc_verdict": qc_verdict,
+        "secs": round(time.time() - t_s5, 1),
+        "summary": f"Final QC → {outcome}",
+    })
+
+    emit({"type": "route_stage", "stage": "handoff", "pipeline": "hunt5"})
+    secs = round(time.time() - t0, 1)
+    snap = ledger.snapshot()
+
+    trace_core = {
+        "protocol_version": PROTOCOL_VERSION,
+        "receipt_version": RECEIPT_VERSION,
+        "pipeline": "hunt_5stage",
+        "case_id": case_id,
+        "mode": mode,
+        "execution_mode": "antigravity_turbo" if turbo else "sandboxed",
+        "lead": lead,
+        "task": task,
+        "stages": {
+            "1_scout": {"agent": "neon", "text": scout_text},
+            "2_legit": {"agent": "claude", "verdict": legit_verdict, "text": legit_text},
+            "3_online_dup": {"agent": "grok", "verdict": online_verdict, "web_hits": web_hits, "text": online_text},
+            "4_vault_dup": {"agent": "gpt", "verdict": vault_verdict, "vault_hits": [h["note"] for h in vault_hits], "text": vault_text},
+            "5_final_qc": {"agent": "zro", "verdict": qc_verdict, "text": qc_text},
+        },
+        "outcome": outcome,
+        "proof_level": ledger.proof_level,
+        "gates_passed": snap["gates_passed"],
+        "claims": snap["claims"],
+        "objections": objections,
+        "ledger_head": snap["head"],
+        "chain_valid": ledger.verify_chain(),
+    }
+    receipt_digest = sha256_hex(json_det(trace_core))
+    receipt_record = {
+        **trace_core,
+        "receipt_digest": receipt_digest,
+        "when": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "secs": secs,
+        "gates": snap["gates"],
+        "events": snap["events"],
+    }
+    save_receipt(data_dir, receipt_record)
+
+    display_text = (
+        qc_text
+        + f"\n\n— Zro 5-Stage Hunt ({outcome} · Scout:{names['neon']} → Legit:{'OK' if legit_verdict == 'pass' else 'FLAG'} → "
+          f"Online:{'NOVEL' if online_verdict == 'pass' else 'DUP'} → Vault:{'NEW' if vault_verdict == 'pass' else 'DUP'} → "
+          f"QC:{'PASS' if qc_verdict == 'pass' else 'BLOCK'} · receipt sha256:{receipt_digest[:12]})"
+    )
+    remember("zro", "Zro", display_text)
+
+    route_summary = [
+        {"agent": "neon", "verdict": "pass"},
+        {"agent": "claude", "verdict": legit_verdict},
+        {"agent": "grok", "verdict": online_verdict},
+        {"agent": "gpt", "verdict": vault_verdict},
+    ]
+    emit({
+        "type": "receipt",
+        "case_id": case_id,
+        "receipt_digest": receipt_digest,
+        "outcome": outcome,
+        "proof_level": ledger.proof_level,
+        "gates_passed": snap["gates_passed"],
+        "gates_total": len(ORDERED_GATES),
+        "claims_count": len(snap["claims"]),
+        "objections_count": len(objections),
+        "chain_valid": receipt_record["chain_valid"],
+    })
+    emit({
+        "type": "message",
+        "agent": "zro",
+        "text": display_text,
+        "model": qc_out["model"],
+        "outcome": outcome,
+        "receipt": receipt_digest[:12],
+        "route": route_summary,
+    })
+
+    return {
+        "case_id": case_id,
+        "outcome": outcome,
+        "receipt_digest": receipt_digest,
+        "proof_level": ledger.proof_level,
+        "gates_passed": snap["gates_passed"],
+        "claims": snap["claims"],
+        "objections": objections,
+        "steps": steps,
+        "final": display_text,
+        "model": qc_out["model"],
         "secs": secs,
     }

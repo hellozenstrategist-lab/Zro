@@ -1,6 +1,6 @@
 # Zro — local agent swarm on your own AI subscriptions
 
-**Version 0.2.0**
+**Version 0.3.0**
 
 Zro is a free, local "agent swarm" app. Your own AI subscriptions become a crew: **Zro** leads, **Nyx** (Gemini) drafts, and **Sol** (Claude), **Vex** (Grok) and **Ace** (ChatGPT) review. It runs on your machine through each vendor's official CLI, so you need no API keys and no Zro account.
 
@@ -67,6 +67,9 @@ Antigravity), so Gemini goes through `agy`.
 - `agy` and `codex` can still read files by absolute path in their sandboxes. Don't expose this server beyond your machine.
 
 - **AntiGravity (turbo) mode is different.** It runs each CLI with its own skip-permissions flag (`claude --dangerously-skip-permissions`, `agy --dangerously-skip-permissions --mode auto`, `codex --dangerously-bypass-approvals-and-sandbox`) inside the repo you name. The agents can then edit files and run commands there without asking. Only use it on code you've committed or backed up, never on a repo you don't trust.
+
+- **Hunt mode's online duplicate check** sends a short summary of each finding (up to 140 characters) to GitHub's public advisory and issue search, unauthenticated, to see whether it's already known. Don't use hunt mode on code whose findings must stay private.
+- **Jev** sends your commands to the Vercel AI Gateway to decide how to route them. Leave Jev's key unset to keep routing local.
 
 ## Files
 

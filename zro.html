@@ -97,6 +97,8 @@ kbd{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3
 .note{align-self:center;font-size:12px;color:var(--ink2);padding:5px 12px;border-radius:999px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.08)}
 
 .composer{padding:12px 14px 14px;border-top:1px solid rgba(255,255,255,.08)}
+.ctools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ctools-slot{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .cbar{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .cbar .via{margin-left:auto;font-size:12px;color:var(--ink3)}
 .field{display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 14px;border-radius:20px;background:rgba(5,9,10,.38);border:1px solid var(--stroke);transition:border-color .15s,box-shadow .15s}
@@ -509,22 +511,23 @@ kbd{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3
             <div class="chead">
               <div id="cav"></div>
               <div class="t"><h1 id="cname">Zro</h1><p id="cstatus"></p></div>
-              <div class="seg" id="seg" role="group" aria-label="Message type"><button type="button" data-m="delegate" aria-pressed="true">Delegate</button><button type="button" data-m="hunt" aria-pressed="false">Bug Hunt</button><button type="button" data-m="antigravity" aria-pressed="false" title="Turbo mode: full autonomous CLI tool access in target repo">⚡ AntiGravity</button><button type="button" data-m="ask" aria-pressed="false">Ask</button></div>
             </div>
             <div class="thread" id="thread" role="log" aria-live="polite" aria-label="Conversation"></div>
             <form class="composer" id="form">
               <div class="field"><label class="sr" for="txt">Message</label><textarea id="txt" rows="1"></textarea>
                 <button class="send" id="send" type="submit" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button></div>
+              <div class="ctools" id="ctools">
+                <div class="seg" id="seg" role="group" aria-label="Message type"><button type="button" data-m="delegate" aria-pressed="true">Delegate</button><button type="button" data-m="hunt" aria-pressed="false">Bug Hunt</button><button type="button" data-m="antigravity" aria-pressed="false" title="Turbo mode: full autonomous CLI tool access in target repo">⚡ AntiGravity</button><button type="button" data-m="ask" aria-pressed="false">Ask</button></div>
+                <span class="ctools-slot" id="intrSlot"></span>
+              </div>
               <p class="hint" id="hint"></p>
             </form>
           </section>
 
           <aside class="side" aria-label="Swarm">
             <section class="start" id="start" aria-labelledby="startH">
-              <h3 id="startH">Get started <button type="button" id="hideStart" aria-label="Hide get started">Hide</button></h3>
-              <button class="step done" type="button"><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>1. Connect your AI subscription</span></button>
-              <button class="step done" type="button"><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>2. Meet Zro and the crew</span></button>
-              <button class="step now" type="button" id="stepSend"><span class="ck"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span><span>3. Hand Zro your first job</span></button>
+              <h3 id="startH"><span id="startTitle">Get started</span> <button type="button" id="hideStart" aria-label="Hide goals">Hide</button></h3>
+              <div id="goalList"></div>
             </section>
             <div class="sh"><b>Your swarm</b><span id="count">5 agents · your subscriptions</span></div>
             <div class="agents" id="agents" role="tablist" aria-orientation="vertical" aria-label="Agents"></div>
@@ -548,11 +551,11 @@ kbd{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3
 // Roster is data. Zro leads, the drafter proposes, three reviewers check in order, you decide.
 // Keys are stable (they pick the CLI); names are just display names and the user can rename the crew.
 const AGENTS = [
-  { key:'zro',    name:'Zro', role:'Lead · async synthesis & handoff',    model:'Routes to your crew', st:'run',  lead:true, unread:0 },
-  { key:'neon',   name:'Nyx', role:'Builder · mechanisms & fixes',        model:'Gemini',  dot:'#62d6ff', st:'wait', unread:1 },
-  { key:'claude', name:'Sol', role:'Framer · scope & invariants',         model:'Claude',  dot:'#ff9a5a', st:'idle', unread:0 },
-  { key:'grok',   name:'Vex', role:'Skeptic · blockers & counterexamples',model:'Grok',    dot:'#c9c9d1', st:'idle', unread:0 },
-  { key:'gpt',    name:'Ace', role:'Verifier · evidence & impact audit',  model:'ChatGPT', dot:'#57e3a0', st:'idle', unread:0 },
+  { key:'zro',    name:'Zro', role:'Lead · 5. Final QC & report',          model:'Routes to your crew', st:'run',  lead:true, unread:0 },
+  { key:'neon',   name:'Nyx', role:'1. Scout · finds candidate bugs',      model:'Gemini',  dot:'#62d6ff', st:'wait', unread:1 },
+  { key:'claude', name:'Sol', role:'2. Verifier · checks if legit',        model:'Claude',  dot:'#ff9a5a', st:'idle', unread:0 },
+  { key:'grok',   name:'Vex', role:'3. Online dup check · advisories',     model:'Grok',    dot:'#c9c9d1', st:'idle', unread:0 },
+  { key:'gpt',    name:'Ace', role:'4. Vault check · Obsidian prior work', model:'ChatGPT', dot:'#57e3a0', st:'idle', unread:0 },
 ];
 const DEFAULT_NAMES = Object.fromEntries(AGENTS.map((a) => [a.key, a.name]));
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}$/;
@@ -580,8 +583,21 @@ const GATE_NAMES = [
   'Novelty and Duplicate Analysis','Impact and Economics','Reportability','Final QC and Packaging',
 ];
 const STAGE_ORDER = ['preflight', 'propose', 'compare', 'draft', 'review_1', 'revise', 'review_2', 'handoff'];
-let ACTIVE_STAGE = '', LEDGER_LINES = [], GATE_STATE = GATE_NAMES.map(() => 'pending'), PROOF_LVL = 'RED', LAST_RECEIPT = '';
+const HUNT5_ORDER = ['scout', 'legit', 'online_dup', 'vault_dup', 'final_qc', 'handoff'];
+let ACTIVE_STAGE = '', ACTIVE_PIPELINE = '', LEDGER_LINES = [], GATE_STATE = GATE_NAMES.map(() => 'pending'), PROOF_LVL = 'RED', LAST_RECEIPT = '';
 const ROUTE = () => {
+  if (ACTIVE_PIPELINE === 'hunt5' || mode === 'hunt' || mode === 'antigravity') {
+    const idx = HUNT5_ORDER.indexOf(ACTIVE_STAGE);
+    const st = (s) => { const i = HUNT5_ORDER.indexOf(s); return idx < 0 ? '' : i < idx ? 'done' : i === idx ? 'now' : ''; };
+    return [
+      [`1. ${NM('neon')}`, 'scouts target for bugs', st('scout')],
+      [`2. ${NM('claude')}`, 'verifies if legit', st('legit')],
+      [`3. ${NM('grok')}`, 'online duplication check', st('online_dup')],
+      [`4. ${NM('gpt')}`, 'Obsidian vault check', st('vault_dup')],
+      ['5. Zro', 'Final QC & report', st('final_qc')],
+      ['You (C8)', 'human decision authority', st('handoff')],
+    ];
+  }
   const idx = STAGE_ORDER.indexOf(ACTIVE_STAGE);
   const st = (s) => { const i = STAGE_ORDER.indexOf(s); return idx < 0 ? '' : i < idx ? 'done' : i === idx ? 'now' : ''; };
   return [
@@ -673,7 +689,7 @@ function select(k, focus) {
   const h = $('#cname'); h.textContent = a.name; if (a.lead) h.append(el('span', 'lead', 'LEAD'));
   else { const rb = el('button', 'rn'); rb.type = 'button'; rb.title = `Rename ${a.name}`; rb.setAttribute('aria-label', `Rename ${a.name}`); rb.textContent = '✎'; rb.addEventListener('click', () => startRename(a.key)); h.append(rb, el('span', 'prov', `on ${a.model}`)); }
   $('#intr')?.remove(); const ib = el('button', 'intr', '⚡ Interrupt'); ib.id = 'intr'; ib.type = 'button'; ib.title = `Give ${a.name} a side task for a sub-agent`;
-  ib.addEventListener('click', () => openInterrupt(a.key)); $('.chead .t').after(ib);
+  ib.addEventListener('click', () => openInterrupt(a.key)); $('#intrSlot').replaceChildren(ib);
   paintStatus();
   if (page === 'swarm') $('#crumb').textContent = `Swarm · ${a.name}`;
   $('#seg').hidden = !a.lead;
@@ -773,9 +789,150 @@ renderRoute();
 renderGates();
 renderLedger();
 
-// get started
-$('#hideStart').addEventListener('click', () => { $('#start').hidden = true; toast('Get started hidden'); });
-$('#stepSend').addEventListener('click', () => { select('zro', true); });
+// live goals checklist (replaces static "Get started" once a job runs)
+let GOALS = [
+  { id: 'sub', label: '1. Connect your AI subscription', status: 'done' },
+  { id: 'crew', label: '2. Meet Zro and the crew', status: 'done' },
+  { id: 'first', label: '3. Hand Zro your first job', status: 'now', focusComposer: true },
+];
+let GOAL_COUNTS = { prop: 0, rev1: 0, rev2: 0 };
+function _goalIcon(st, idx) {
+  const sp = el('span', 'ck');
+  if (st === 'done') {
+    sp.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  } else if (st === 'now') {
+    sp.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+  } else {
+    sp.textContent = String(idx + 1);
+    sp.style.fontSize = '12px'; sp.style.fontWeight = '700'; sp.style.color = 'var(--ink3)';
+  }
+  return sp;
+}
+function renderGoals() {
+  const host = $('#goalList'); if (!host) return;
+  host.replaceChildren();
+  GOALS.forEach((g, idx) => {
+    const b = el('button', 'step ' + (g.status === 'done' ? 'done' : g.status === 'now' ? 'now' : ''));
+    b.type = 'button';
+    if (g.tip) b.title = g.tip;
+    b.append(_goalIcon(g.status, idx), el('span', null, g.label));
+    if (g.focusComposer) b.addEventListener('click', () => select('zro', true));
+    host.append(b);
+  });
+}
+function _setGoal(id, status, label, tip) {
+  const g = GOALS.find((x) => x.id === id);
+  if (!g) return;
+  if (status) g.status = status;
+  if (label) g.label = label;
+  if (tip !== undefined) g.tip = tip;
+}
+function startJobGoals(agentKey, how) {
+  $('#start').hidden = false;
+  GOAL_COUNTS = { prop: 0, rev1: 0, rev2: 0 };
+  const isHunt5 = agentKey === 'zro' && (how === 'hunt' || how === 'antigravity');
+  const isSwarm = agentKey === 'zro' && how === 'delegate';
+  ACTIVE_PIPELINE = isHunt5 ? 'hunt5' : '';
+  $('#startTitle').textContent = isHunt5
+    ? (how === 'antigravity' ? '⚡ AntiGravity Hunt goals' : 'Bug Hunt goals')
+    : isSwarm ? 'Swarm goals' : `Goal · ${byKey(agentKey).name}`;
+  if (isHunt5) {
+    GOALS = [
+      { id: 'scout', label: `1. ${NM('neon')} scouts target for bugs`, status: 'now' },
+      { id: 'legit', label: `2. ${NM('claude')} checks if legit`, status: 'pending' },
+      { id: 'online_dup', label: `3. ${NM('grok')} checks online duplicates`, status: 'pending' },
+      { id: 'vault_dup', label: `4. ${NM('gpt')} checks Obsidian vault`, status: 'pending' },
+      { id: 'final_qc', label: '5. Zro runs Final QC & reports', status: 'pending' },
+    ];
+  } else if (isSwarm) {
+    GOALS = [
+      { id: 'jev', label: '1. Jev routes commands & surface scan', status: 'now' },
+      { id: 'propose', label: '2. Parallel isolated proposals (0/4)', status: 'pending' },
+      { id: 'compare', label: '3. Bounded sparse comparison (C3)', status: 'pending' },
+      { id: 'draft', label: '4. Zro synthesizes digest-bound draft', status: 'pending' },
+      { id: 'review', label: '5. Concealed parallel review (0/4)', status: 'pending' },
+      { id: 'handoff', label: '6. Receipt & human handoff (C8)', status: 'pending' },
+    ];
+  } else {
+    GOALS = [
+      { id: 'think', label: `1. ${byKey(agentKey).name} working on request`, status: 'now' },
+      { id: 'handoff', label: '2. Deliver response', status: 'pending' },
+    ];
+  }
+  renderGoals();
+}
+function updateGoalsFromEvent(ev) {
+  if (ev.type === 'jev_route') {
+    const tip = Object.entries(ev.dispatch || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+    if (ev.mode === 'hunt' || ev.mode === 'antigravity') {
+      ACTIVE_PIPELINE = 'hunt5';
+      if (!GOALS.find((x) => x.id === 'scout')) {
+        GOALS = [
+          { id: 'scout', label: `1. ${NM('neon')} scouts target for bugs`, status: 'now', tip },
+          { id: 'legit', label: `2. ${NM('claude')} checks if legit`, status: 'pending' },
+          { id: 'online_dup', label: `3. ${NM('grok')} checks online duplicates`, status: 'pending' },
+          { id: 'vault_dup', label: `4. ${NM('gpt')} checks Obsidian vault`, status: 'pending' },
+          { id: 'final_qc', label: '5. Zro runs Final QC & reports', status: 'pending' },
+        ];
+      }
+    } else {
+      _setGoal('jev', 'done', `1. Jev routed → ${ev.topology}`, tip);
+      _setGoal('propose', 'now');
+    }
+  } else if (ev.type === 'route_stage') {
+    const s = ev.stage;
+    if (ev.pipeline === 'hunt5') ACTIVE_PIPELINE = 'hunt5';
+    if (s === 'scout') { _setGoal('scout', 'now'); }
+    else if (s === 'legit') { _setGoal('scout', 'done'); _setGoal('legit', 'now'); }
+    else if (s === 'online_dup') { _setGoal('scout', 'done'); _setGoal('legit', 'done'); _setGoal('online_dup', 'now'); }
+    else if (s === 'vault_dup') { _setGoal('online_dup', 'done'); _setGoal('vault_dup', 'now'); }
+    else if (s === 'final_qc') { _setGoal('vault_dup', 'done'); _setGoal('final_qc', 'now'); }
+    else if (s === 'propose') { _setGoal('jev', 'done'); _setGoal('propose', 'now'); }
+    else if (s === 'compare') { _setGoal('jev', 'done'); _setGoal('propose', 'done'); _setGoal('compare', 'now'); }
+    else if (s === 'draft') { _setGoal('compare', 'done'); _setGoal('draft', 'now'); }
+    else if (s === 'review_1') { _setGoal('draft', 'done'); _setGoal('review', 'now'); }
+    else if (s === 'revise') {
+      _setGoal('review', 'done');
+      if (!GOALS.find((x) => x.id === 'revise')) {
+        const hi = GOALS.findIndex((x) => x.id === 'handoff');
+        GOALS.splice(hi >= 0 ? hi : GOALS.length, 0, { id: 'revise', label: '6. Bounded revision & R2 review (C5)', status: 'now' });
+        _setGoal('handoff', 'pending', '7. Receipt & human handoff (C8)');
+      }
+    } else if (s === 'review_2') {
+      _setGoal('revise', 'now', `6. Concealed R2 review (${GOAL_COUNTS.rev2}/4)`);
+    } else if (s === 'handoff') {
+      _setGoal('review', 'done'); _setGoal('revise', 'done'); _setGoal('final_qc', 'done'); _setGoal('handoff', 'now');
+    }
+  } else if (ev.type === 'agent_note') {
+    if (ev.stage === 'scout') { _setGoal('scout', 'done', `1. ${NM('neon')} scouted target`); }
+    else if (ev.stage === 'legit') { _setGoal('legit', 'done', `2. ${NM('claude')} legitimacy: ${ev.verdict === 'pass' ? 'LEGIT' : 'FLAGGED'}`); }
+    else if (ev.stage === 'online_dup') { _setGoal('online_dup', 'done', `3. ${NM('grok')} online check: ${ev.verdict === 'pass' ? 'NOVEL' : 'DUPLICATE'}`); }
+    else if (ev.stage === 'vault_dup') { _setGoal('vault_dup', 'done', `4. ${NM('gpt')} vault check: ${ev.verdict === 'pass' ? 'NEW' : 'IN VAULT'}`); }
+    else if (ev.stage === 'proposal') {
+      GOAL_COUNTS.prop = Math.min(4, GOAL_COUNTS.prop + 1);
+      _setGoal('propose', GOAL_COUNTS.prop >= 4 ? 'done' : 'now', `2. Parallel isolated proposals (${GOAL_COUNTS.prop}/4)`);
+    } else if (ev.stage === 'review_1') {
+      GOAL_COUNTS.rev1 = Math.min(4, GOAL_COUNTS.rev1 + 1);
+      _setGoal('review', GOAL_COUNTS.rev1 >= 4 ? 'done' : 'now', `5. Concealed parallel review (${GOAL_COUNTS.rev1}/4)`);
+    } else if (ev.stage === 'review_2') {
+      GOAL_COUNTS.rev2 = Math.min(4, GOAL_COUNTS.rev2 + 1);
+      _setGoal('revise', GOAL_COUNTS.rev2 >= 4 ? 'done' : 'now', `6. Concealed R2 review (${GOAL_COUNTS.rev2}/4)`);
+    }
+  } else if (ev.type === 'receipt') {
+    const tag = ev.outcome === 'ready_for_human' ? 'Ready for human' : 'Blocked (dissent saved)';
+    for (const g of GOALS) g.status = 'done';
+    const last = GOALS[GOALS.length - 1];
+    if (last) last.label = `${GOALS.length}. ${tag} · ${(ev.receipt_digest || '').slice(0, 8)}`;
+  } else if (ev.type === 'done') {
+    for (const g of GOALS) g.status = 'done';
+  } else if (ev.type === 'error') {
+    const curG = GOALS.find((x) => x.status === 'now');
+    if (curG) curG.label = `⚠ ${curG.label}`;
+  }
+  renderGoals();
+}
+renderGoals();
+$('#hideStart').addEventListener('click', () => { $('#start').hidden = true; toast('Goals card hidden (reappears on next job)'); });
 $('#search').addEventListener('focus', () => go('swarm'));
 
 // global shortcuts: / search · Alt+1..5 switch agent · Esc close drawer
@@ -3927,10 +4084,12 @@ async function liveRun(agentKey, how, text) {
   THREADS[agentKey].push(['you', text]);
   pending = { label: isZro ? 'Zro is pondering' : `${byKey(agentKey).name} is thinking`, sub: '' };
   if (isZro) { ZRO.play('ponder'); if (how !== 'ask') resetInnerWorkings(); }
+  startJobGoals(agentKey, how);
   renderThread();
   const pinged = new Set(); track({ type: 'start', how, text }, agentKey);
   const handle = (ev) => {
     track(ev, agentKey);
+    updateGoalsFromEvent(ev);
     if (ev.type === 'status') {
       pending = { label: ev.label, sub: ev.sub || '', agent: ev.agent };
       if (ev.agent !== 'zro') crewP(ev.agent).play(anim(['scanning', 'whiteboard'].includes(ev.anim) ? ev.anim : ev.agent === 'neon' && isZro ? 'typing-fast' : isZro ? 'reviewing' : 'ponder', 'work'));
@@ -4470,6 +4629,7 @@ function extraEvent(ev, jobAgent) {
     gotMap(ev.map, ev.inside_job);
   } else if (ev.type === 'route_stage') {
     ACTIVE_STAGE = ev.stage || '';
+    if (ev.pipeline) ACTIVE_PIPELINE = ev.pipeline;
     renderRoute();
   } else if (ev.type === 'gate') {
     if (ev.index >= 0 && ev.index < GATE_STATE.length) GATE_STATE[ev.index] = ev.status || 'pending';

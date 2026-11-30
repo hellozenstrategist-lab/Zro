@@ -248,6 +248,22 @@ def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = No
         tag = mdl or ("fake-antigravity" if turbo else "fake")
         if "Reply with ONLY this JSON" in prompt:
             return {"text": '{"summary": "Fake map.", "areas": {}, "next": ["Wire the real mapper"]}', "model": tag}
+        if "Stage 1 SCOUT" in prompt:
+            return {
+                "text": (
+                    f"[{nm} Scout] Found candidate auth bypass in target.\n"
+                    f"CLAIM: Missing signature verification on webhook handler | src/payments/webhook.py:18 | Source-observed | Conditional mechanism"
+                ),
+                "model": tag,
+            }
+        if "Stage 2 LEGITIMACY VERIFIER" in prompt:
+            return {"text": f"LEGIT {nm} verified the webhook signature check is missing on an unauthenticated route and breaks the authenticity invariant.", "model": tag}
+        if "Stage 3 ONLINE DUPLICATION CHECKER" in prompt:
+            return {"text": f"NOVEL {nm} checked public advisories and issues; no prior CVE or duplicate report matches this root cause.", "model": tag}
+        if "Stage 4 OBSIDIAN VAULT CHECKER" in prompt:
+            return {"text": f"NEW_TO_VAULT {nm} searched your Obsidian vault and confirmed this finding has not been logged previously.", "model": tag}
+        if "Stage 5 FINAL QC & REPORTER" in prompt:
+            return {"text": f"QC_PASS Final QC complete: 1 legit, novel, non-duplicate finding ready for human verification and local proof.", "model": tag}
         if "STAGE: ISOLATED PROPOSAL FORMATION" in prompt:
             return {
                 "text": (
@@ -549,31 +565,59 @@ def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "s
             JOB["draft"] = d_txt
 
     def _swarm_cli(a: str, p: str) -> dict:
-        ovr = model_for("zro") if (a == lead and ("STAGE: SYNTHESIS DRAFT" in p or "STAGE: BOUNDED REVISION" in p)) else ""
+        ovr = model_for("zro") if (a == lead and ("STAGE: SYNTHESIS DRAFT" in p or "STAGE: BOUNDED REVISION" in p or "Stage 5 FINAL QC" in p)) else ""
         return call_cli(a, p, turbo=turbo, cwd=found_repo, model_override=ovr)
 
-    res = swarm.run_swarm_protocol(
-        task=text,
-        mode="hunt" if turbo else effective_mode,
-        lead=lead,
-        names=N,
-        vias={k: via_for(k) for k in AGENTS},
-        context_block=ctx + mapctx,
-        surface_info=surface_info,
-        call_cli=_swarm_cli,
-        task_mgr=TASK_MGR,
-        emit=emit,
-        get_injected=injected,
-        get_all_subs=lambda: all_subs(N),
-        remember=remember,
-        mark_done=_mark_done,
-        set_draft=_set_draft,
-        data_dir=DATA,
-        topology=effective_topo,
-        dispatch_directives=jev_plan.get("dispatch"),
-        jev_route=jev_plan,
-        turbo=turbo,
-    )
+    def _vault_dup_search(q: str) -> list[dict]:
+        v = SETTINGS.vault
+        return vault.search(v, q, k=6, skip_zro_jobs=False) if v else []
+
+    if effective_mode in ("hunt", "antigravity") or turbo:
+        res = swarm.run_hunt_pipeline(
+            task=text,
+            mode=effective_mode,
+            lead=lead,
+            names=N,
+            vias={k: via_for(k) for k in AGENTS},
+            context_block=ctx + mapctx,
+            surface_info=surface_info,
+            call_cli=_swarm_cli,
+            emit=emit,
+            get_injected=injected,
+            get_all_subs=lambda: all_subs(N),
+            remember=remember,
+            mark_done=_mark_done,
+            set_draft=_set_draft,
+            vault_search_fn=_vault_dup_search,
+            data_dir=DATA,
+            dispatch_directives=jev_plan.get("dispatch"),
+            jev_route=jev_plan,
+            turbo=turbo,
+            fake=FAKE,
+        )
+    else:
+        res = swarm.run_swarm_protocol(
+            task=text,
+            mode=effective_mode,
+            lead=lead,
+            names=N,
+            vias={k: via_for(k) for k in AGENTS},
+            context_block=ctx + mapctx,
+            surface_info=surface_info,
+            call_cli=_swarm_cli,
+            task_mgr=TASK_MGR,
+            emit=emit,
+            get_injected=injected,
+            get_all_subs=lambda: all_subs(N),
+            remember=remember,
+            mark_done=_mark_done,
+            set_draft=_set_draft,
+            data_dir=DATA,
+            topology=effective_topo,
+            dispatch_directives=jev_plan.get("dispatch"),
+            jev_route=jev_plan,
+            turbo=turbo,
+        )
     rec.update(
         steps=res["steps"],
         final=res["final"],
