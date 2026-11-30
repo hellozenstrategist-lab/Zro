@@ -1218,6 +1218,7 @@ def run_hunt_pipeline(
     jev_route: dict | None = None,
     turbo: bool = False,
     fake: bool = False,
+    emit_final_message: bool = True,
 ) -> dict:
     """Execute Zro's 5-stage bug-hunting pipeline:
     1. Scout (Nyx) -> 2. Legitimacy Check (Sol) -> 3. Online Duplicate Check (Vex) ->
@@ -1257,6 +1258,82 @@ def run_hunt_pipeline(
         })
     remember("zro", "User", task)
 
+    stages_rec: dict[str, dict] = {}
+    objections: dict[str, str] = {}
+
+    def _finalize(outcome: str, stopped_at: str, body_text: str, model_name: str, summary_tail: str, route_summary: list[dict]) -> dict:
+        secs = round(time.time() - t0, 1)
+        snap = ledger.snapshot()
+        trace_core = {
+            "protocol_version": PROTOCOL_VERSION,
+            "receipt_version": RECEIPT_VERSION,
+            "pipeline": "hunt_5stage",
+            "case_id": case_id,
+            "mode": mode,
+            "execution_mode": "antigravity_turbo" if turbo else "sandboxed",
+            "lead": lead,
+            "task": task,
+            "stopped_at": stopped_at,
+            "stages": stages_rec,
+            "outcome": outcome,
+            "proof_level": ledger.proof_level,
+            "gates_passed": snap["gates_passed"],
+            "claims": snap["claims"],
+            "objections": objections,
+            "ledger_head": snap["head"],
+            "chain_valid": ledger.verify_chain(),
+        }
+        receipt_digest = sha256_hex(json_det(trace_core))
+        receipt_record = {
+            **trace_core,
+            "receipt_digest": receipt_digest,
+            "when": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "secs": secs,
+            "gates": snap["gates"],
+            "events": snap["events"],
+        }
+        save_receipt(data_dir, receipt_record)
+        display_text = f"{body_text}\n\n— Zro 5-Stage Hunt ({outcome} · {summary_tail} · receipt sha256:{receipt_digest[:12]})"
+        remember("zro", "Zro", display_text)
+        emit({
+            "type": "receipt",
+            "case_id": case_id,
+            "receipt_digest": receipt_digest,
+            "outcome": outcome,
+            "stopped_at": stopped_at,
+            "proof_level": ledger.proof_level,
+            "gates_passed": snap["gates_passed"],
+            "gates_total": len(ORDERED_GATES),
+            "claims_count": len(snap["claims"]),
+            "objections_count": len(objections),
+            "chain_valid": receipt_record["chain_valid"],
+        })
+        if emit_final_message:
+            emit({
+                "type": "message",
+                "agent": "zro",
+                "text": display_text,
+                "model": model_name,
+                "outcome": outcome,
+                "receipt": receipt_digest[:12],
+                "route": route_summary,
+            })
+        return {
+            "case_id": case_id,
+            "outcome": outcome,
+            "stopped_at": stopped_at,
+            "receipt_digest": receipt_digest,
+            "proof_level": ledger.proof_level,
+            "gates_passed": snap["gates_passed"],
+            "claims": snap["claims"],
+            "objections": objections,
+            "steps": steps,
+            "final": display_text,
+            "qc_text": body_text,
+            "model": model_name,
+            "secs": secs,
+        }
+
     # ---------------- STAGE 1: SCOUT (Nyx / neon) ----------------
     emit({"type": "status", "agent": "neon", "anim": "scanning", "fallback": "work",
           "label": f"1/5 · {names['neon']} is scouting", "sub": f"Finding candidate bugs · {vias['neon']}"})
@@ -1268,8 +1345,11 @@ def run_hunt_pipeline(
         + (f"Jev command for you: {directives['neon']}\n\n" if directives.get("neon") else "\n")
         + f"{context_block}{get_injected('neon')}"
         f"Target / Task:\n{clip_bytes(task, MAX_TASK_BYTES)}\n\n"
-        f"List your top candidate bug leads (max 280 words). For each candidate, include a line:\n"
+        f"List your top candidate bug leads (max 280 words). For each concrete candidate, you MUST include a line:\n"
         f"CLAIM: <short title> | <file:line or component> | <Source-observed or Model lead> | <Conditional mechanism or Bounded impact supported>\n"
+        f"If you need more source files, repos, URLs, grep searches, fuzzing, or auditing tools, emit one or more lines:\n"
+        f"TOOL: READ_FILE <rel_path> [start-end] | TOOL: SEARCH_CODE <pattern> | TOOL: CLONE_REPO <https://github.com/owner/repo> | TOOL: FETCH_URL <https://...> | TOOL: RUN_AUDIT | TOOL: RUN_FUZZ [test] | TOOL: INSTALL_TOOL <slither|aderyn|halmos|solc>\n"
+        f"If you have no concrete candidate yet, do NOT fabricate a CLAIM — emit TOOL: requests for what you need.\n"
         f"{tool_rule}"
     )
     t_s1 = time.time()
@@ -1280,6 +1360,7 @@ def run_hunt_pipeline(
     remember("neon", names["neon"], scout_text)
     parse_claims(scout_text, names["neon"], ledger.claims)
     steps.append({"agent": "neon", "kind": "scout", "text": scout_text})
+    stages_rec["1_scout"] = {"agent": "neon", "claims": len(ledger.claims), "text": scout_text}
     emit({"type": "agent_note", "agent": "neon", "stage": "scout", "text": scout_text})
     mark_done("neon")
     ledger.append("scout_completed", "model:neon", {
@@ -1291,11 +1372,24 @@ def run_hunt_pipeline(
     if ledger.claims:
         emit({"type": "claims", "claims": list(ledger.claims.values())})
 
+    # GATE 1: Only send candidates to Sol if Nyx actually found >= 1 concrete CLAIM
+    if not ledger.claims:
+        objections[names["neon"]] = f"Scout found 0 concrete candidates: {scout_text[:220]}"
+        ledger.append("gate_halted", "governor", {
+            "stage": "scout", "summary": f"Stopped at Stage 1: {names['neon']} found 0 candidates (Sol/Vex/Ace not messaged)",
+        })
+        emit({"type": "note", "text": f"⛔ Gate 1 halted: {names['neon']} found 0 concrete candidates — not forwarding to {names['claude']}."})
+        return _finalize(
+            "blocked", "scout",
+            f"Stopped at Stage 1 (Scout — {names['neon']} found 0 verifiable candidates; downstream agents were NOT messaged):\n\n{scout_text}",
+            scout_out["model"], f"Scout:{names['neon']} (0 candidates · halted)", [{"agent": "neon", "verdict": "revise"}],
+        )
+
     # ---------------- STAGE 2: LEGITIMACY CHECK (Sol / claude) ----------------
     emit({"type": "route_stage", "stage": "legit", "pipeline": "hunt5"})
     emit({"type": "status", "agent": "claude", "anim": "reviewing", "fallback": "work",
           "label": f"2/5 · {names['claude']} checking legitimacy", "sub": f"Verifying real root cause & reachability · {vias['claude']}"})
-    emit({"type": "dm", "from": "neon", "to": "claude", "text": f"Scouted {len(ledger.claims) or 1} lead(s) — verify if legit."})
+    emit({"type": "dm", "from": "neon", "to": "claude", "text": f"Scouted {len(ledger.claims)} candidate(s) — verify if legit."})
     s2_prompt = (
         f"You are {names['claude']}, Stage 2 LEGITIMACY VERIFIER in the Zro 5-stage bug-hunting pipeline.\n"
         f"Your job is to rigorously verify whether {names['neon']}'s scouted finding(s) are LEGIT or FALSE POSITIVES.\n"
@@ -1314,6 +1408,7 @@ def run_hunt_pipeline(
     remember("claude", f"{names['neon']} scout", scout_text[:600])
     remember("claude", names["claude"], legit_text)
     steps.append({"agent": "claude", "kind": "legit_check", "text": legit_text, "verdict": legit_verdict})
+    stages_rec["2_legit"] = {"agent": "claude", "verdict": legit_verdict, "text": legit_text}
     emit({"type": "agent_note", "agent": "claude", "stage": "legit", "text": legit_text, "verdict": legit_verdict})
     mark_done("claude")
     ledger.set_gate("Invariant Definition", "passed" if legit_verdict == "pass" else "active",
@@ -1327,11 +1422,25 @@ def run_hunt_pipeline(
         "summary": f"{names['claude']} legitimacy: {'LEGIT' if legit_verdict == 'pass' else 'REJECT'}",
     })
 
+    # GATE 2: Only forward to Vex if Sol confirmed LEGIT
+    if legit_verdict != "pass":
+        objections[names["claude"]] = f"Legitimacy check rejected candidate(s): {legit_text[:220]}"
+        ledger.append("gate_halted", "governor", {
+            "stage": "legit", "summary": f"Stopped at Stage 2: {names['claude']} rejected leads (Vex/Ace not messaged)",
+        })
+        emit({"type": "note", "text": f"⛔ Gate 2 halted: {names['claude']} rejected the lead(s) — not forwarding to {names['grok']}."})
+        return _finalize(
+            "blocked", "legit",
+            f"Stopped at Stage 2 (Legitimacy Check — {names['claude']} rejected {names['neon']}'s candidate(s); {names['grok']} & {names['gpt']} were NOT messaged):\n\n{legit_text}",
+            legit_out["model"], f"Scout:{names['neon']} → Legit:REJECT (halted)",
+            [{"agent": "neon", "verdict": "pass"}, {"agent": "claude", "verdict": "revise"}],
+        )
+
     # ---------------- STAGE 3: ONLINE DUPLICATION CHECK (Vex / grok) ----------------
     emit({"type": "route_stage", "stage": "online_dup", "pipeline": "hunt5"})
     emit({"type": "status", "agent": "grok", "anim": "scanning", "fallback": "work",
           "label": f"3/5 · {names['grok']} checking online duplicates", "sub": f"Searching public advisories & issues · {vias['grok']}"})
-    emit({"type": "dm", "from": "claude", "to": "grok", "text": f"Legitimacy: {'LEGIT' if legit_verdict == 'pass' else 'CONTESTED'} — run online duplication check."})
+    emit({"type": "dm", "from": "claude", "to": "grok", "text": "Passed legitimacy gate (LEGIT) — run online duplication check."})
     dup_query = " ".join([c["title"] for c in list(ledger.claims.values())[:2]]) or task[:100]
     web_hits = online_dup_search(dup_query, fake=fake)
     web_block = (
@@ -1358,6 +1467,7 @@ def run_hunt_pipeline(
     remember("grok", "Online dup check", dup_query[:300])
     remember("grok", names["grok"], online_text)
     steps.append({"agent": "grok", "kind": "online_dup", "text": online_text, "verdict": online_verdict})
+    stages_rec["3_online_dup"] = {"agent": "grok", "verdict": online_verdict, "web_hits": web_hits, "text": online_text}
     emit({"type": "agent_note", "agent": "grok", "stage": "online_dup", "text": online_text, "verdict": online_verdict})
     mark_done("grok")
     ledger.append("online_dup_checked", "model:grok", {
@@ -1368,11 +1478,25 @@ def run_hunt_pipeline(
         "summary": f"{names['grok']} online dup: {'NOVEL' if online_verdict == 'pass' else 'DUPLICATE'} ({len(web_hits)} hit(s))",
     })
 
+    # GATE 3: Only forward to Ace if Vex confirmed NOVEL online
+    if online_verdict != "pass":
+        objections[names["grok"]] = f"Online duplicate detected: {online_text[:220]}"
+        ledger.append("gate_halted", "governor", {
+            "stage": "online_dup", "summary": f"Stopped at Stage 3: {names['grok']} flagged online duplicate ({names['gpt']} not messaged)",
+        })
+        emit({"type": "note", "text": f"⛔ Gate 3 halted: {names['grok']} flagged an online duplicate — not forwarding to {names['gpt']}."})
+        return _finalize(
+            "blocked", "online_dup",
+            f"Stopped at Stage 3 (Online Duplication Check — {names['grok']} flagged a public duplicate; {names['gpt']} was NOT messaged):\n\n{online_text}",
+            online_out["model"], f"Scout:{names['neon']} → Legit:OK → Online:DUP (halted)",
+            [{"agent": "neon", "verdict": "pass"}, {"agent": "claude", "verdict": "pass"}, {"agent": "grok", "verdict": "revise"}],
+        )
+
     # ---------------- STAGE 4: OBSIDIAN VAULT CHECK (Ace / gpt) ----------------
     emit({"type": "route_stage", "stage": "vault_dup", "pipeline": "hunt5"})
     emit({"type": "status", "agent": "gpt", "anim": "reading-docs", "fallback": "work",
           "label": f"4/5 · {names['gpt']} checking Obsidian vault", "sub": f"Checking prior notes & jobs · {vias['gpt']}"})
-    emit({"type": "dm", "from": "grok", "to": "gpt", "text": f"Online check: {'NOVEL' if online_verdict == 'pass' else 'DUPLICATE'} — check Obsidian vault."})
+    emit({"type": "dm", "from": "grok", "to": "gpt", "text": "Passed online check (NOVEL) — check Obsidian vault."})
     vault_hits = vault_search_fn(dup_query + " " + task[:160])
     if vault_hits:
         emit({"type": "vault", "notes": [{"title": h["title"], "note": h["note"], "uri": h["uri"]} for h in vault_hits]})
@@ -1390,7 +1514,7 @@ def run_hunt_pipeline(
         + (f"Jev command for you: {directives['gpt']}\n\n" if directives.get("gpt") else "\n")
         + f"{vault_block}{get_injected('gpt')}"
         f"Scout report ({names['neon']}):\n{clip_bytes(scout_text, 1200)}\n\n"
-        f"Legitimacy ({names['claude']}): {legit_verdict.upper()} | Online dup ({names['grok']}): {online_verdict.upper()}\n\n"
+        f"Legitimacy ({names['claude']}): LEGIT | Online dup ({names['grok']}): NOVEL\n\n"
         f"Start your reply with NEW_TO_VAULT or VAULT_DUPLICATE, citing any matching [[note]] if already covered (max 200 words).\n"
         f"{tool_rule}"
     )
@@ -1401,11 +1525,11 @@ def run_hunt_pipeline(
     remember("gpt", "Vault dup check", dup_query[:300])
     remember("gpt", names["gpt"], vault_text)
     steps.append({"agent": "gpt", "kind": "vault_dup", "text": vault_text, "verdict": vault_verdict})
+    stages_rec["4_vault_dup"] = {"agent": "gpt", "verdict": vault_verdict, "vault_hits": [h["note"] for h in vault_hits], "text": vault_text}
     emit({"type": "agent_note", "agent": "gpt", "stage": "vault_dup", "text": vault_text, "verdict": vault_verdict})
     mark_done("gpt")
-    novel_ok = (online_verdict == "pass" and vault_verdict == "pass")
-    ledger.set_gate("Novelty and Duplicate Analysis", "passed" if novel_ok else "active",
-                    f"Online: {'NOVEL' if online_verdict == 'pass' else 'DUP'} · Vault: {'NEW' if vault_verdict == 'pass' else 'DUP'}")
+    ledger.set_gate("Novelty and Duplicate Analysis", "passed" if vault_verdict == "pass" else "active",
+                    f"Online: NOVEL · Vault: {'NEW' if vault_verdict == 'pass' else 'DUP'}")
     ledger.append("vault_dup_checked", "model:gpt", {
         "verdict": vault_verdict,
         "vault_hits": len(vault_hits),
@@ -1414,23 +1538,38 @@ def run_hunt_pipeline(
         "summary": f"{names['gpt']} vault check: {'NEW' if vault_verdict == 'pass' else 'IN VAULT'} ({len(vault_hits)} match(es))",
     })
 
+    # GATE 4: Only forward to Zro Final QC if Ace confirmed NEW_TO_VAULT
+    if vault_verdict != "pass":
+        objections[names["gpt"]] = f"Obsidian vault duplicate detected: {vault_text[:220]}"
+        ledger.append("gate_halted", "governor", {
+            "stage": "vault_dup", "summary": f"Stopped at Stage 4: {names['gpt']} found existing Obsidian vault note",
+        })
+        emit({"type": "note", "text": f"⛔ Gate 4 halted: {names['gpt']} found a duplicate in your Obsidian vault — not forwarding to Final QC."})
+        return _finalize(
+            "blocked", "vault_dup",
+            f"Stopped at Stage 4 (Obsidian Vault Check — {names['gpt']} found this already logged in your vault):\n\n{vault_text}",
+            vault_out["model"], f"Scout:{names['neon']} → Legit:OK → Online:NOVEL → Vault:DUP (halted)",
+            [{"agent": "neon", "verdict": "pass"}, {"agent": "claude", "verdict": "pass"}, {"agent": "grok", "verdict": "pass"}, {"agent": "gpt", "verdict": "revise"}],
+        )
+
     # ---------------- STAGE 5: FINAL QC & REPORT (Zro / lead) ----------------
     emit({"type": "route_stage", "stage": "final_qc", "pipeline": "hunt5"})
+    emit({"type": "dm", "from": "gpt", "to": "zro", "text": "Passed all 4 gates (NEW_TO_VAULT) — ready for Final QC & report."})
     emit({"type": "status", "agent": "zro", "anim": "work",
           "label": "5/5 · Zro running Final QC & report", "sub": "Packaging verified human-ready report"})
     qc_prompt = (
         f"You are Zro, Stage 5 FINAL QC & REPORTER in the Zro 5-stage bug-hunting pipeline.\n"
-        f"Review all 4 upstream stages and produce the clean, executive bug-hunt report for the human researcher.\n\n"
+        f"All 4 upstream gates PASSED (Scout → Legit → Online Novel → New to Obsidian Vault).\n"
+        f"Produce the clean, executive bug-hunt report for the human researcher.\n\n"
         f"Task:\n{clip_bytes(task, 1600)}\n\n"
         f"1. SCOUT ({names['neon']}):\n{clip_bytes(scout_text, 1400)}\n\n"
-        f"2. LEGITIMACY CHECK ({names['claude']} · {'LEGIT' if legit_verdict == 'pass' else 'REJECT'}):\n{clip_bytes(legit_text, 1200)}\n\n"
-        f"3. ONLINE DUP CHECK ({names['grok']} · {'NOVEL' if online_verdict == 'pass' else 'DUPLICATE'}):\n{clip_bytes(online_text, 1000)}\n\n"
-        f"4. OBSIDIAN VAULT CHECK ({names['gpt']} · {'NEW' if vault_verdict == 'pass' else 'VAULT_DUP'}):\n{clip_bytes(vault_text, 1000)}\n\n"
+        f"2. LEGITIMACY CHECK ({names['claude']} · LEGIT):\n{clip_bytes(legit_text, 1200)}\n\n"
+        f"3. ONLINE DUP CHECK ({names['grok']} · NOVEL):\n{clip_bytes(online_text, 1000)}\n\n"
+        f"4. OBSIDIAN VAULT CHECK ({names['gpt']} · NEW_TO_VAULT):\n{clip_bytes(vault_text, 1000)}\n\n"
         f"{get_all_subs()}"
         f"Start with QC_PASS or QC_BLOCK, then deliver the structured final report: "
         f"(a) Verified novel findings (with claim IDs & file:line), "
-        f"(b) Any rejected/duplicate findings & why, "
-        f"(c) Exact next reproduction/verification steps for human review (max 380 words).\n"
+        f"(b) Reproduction & verification steps for human review (max 380 words).\n"
         f"{tool_rule}"
     )
     t_s5 = time.time()
@@ -1438,16 +1577,10 @@ def run_hunt_pipeline(
     qc_text = qc_out["text"].strip()
     qc_verdict = _verdict_tag(qc_text, ("QC_PASS", "PASS", "READY", "ACCEPT"))
     steps.append({"agent": "zro", "kind": "final_qc", "text": qc_text, "verdict": qc_verdict})
+    stages_rec["5_final_qc"] = {"agent": "zro", "verdict": qc_verdict, "text": qc_text}
 
-    objections: dict[str, str] = {}
-    if legit_verdict != "pass":
-        objections[names["claude"]] = f"Legitimacy check rejected/flagged: {legit_text[:180]}"
-    if online_verdict != "pass":
-        objections[names["grok"]] = f"Online duplicate detected: {online_text[:180]}"
-    if vault_verdict != "pass":
-        objections[names["gpt"]] = f"Obsidian vault duplicate detected: {vault_text[:180]}"
     if qc_verdict != "pass":
-        objections["Zro (Final QC)"] = f"Final QC blocked report: {qc_text[:180]}"
+        objections["Zro (Final QC)"] = f"Final QC blocked report: {qc_text[:220]}"
 
     outcome = "ready_for_human" if not objections else "blocked"
     ledger.set_gate("Reportability", "passed" if outcome == "ready_for_human" else "active", f"Pipeline outcome: {outcome}")
@@ -1459,92 +1592,141 @@ def run_hunt_pipeline(
         "secs": round(time.time() - t_s5, 1),
         "summary": f"Final QC → {outcome}",
     })
-
     emit({"type": "route_stage", "stage": "handoff", "pipeline": "hunt5"})
-    secs = round(time.time() - t0, 1)
-    snap = ledger.snapshot()
-
-    trace_core = {
-        "protocol_version": PROTOCOL_VERSION,
-        "receipt_version": RECEIPT_VERSION,
-        "pipeline": "hunt_5stage",
-        "case_id": case_id,
-        "mode": mode,
-        "execution_mode": "antigravity_turbo" if turbo else "sandboxed",
-        "lead": lead,
-        "task": task,
-        "stages": {
-            "1_scout": {"agent": "neon", "text": scout_text},
-            "2_legit": {"agent": "claude", "verdict": legit_verdict, "text": legit_text},
-            "3_online_dup": {"agent": "grok", "verdict": online_verdict, "web_hits": web_hits, "text": online_text},
-            "4_vault_dup": {"agent": "gpt", "verdict": vault_verdict, "vault_hits": [h["note"] for h in vault_hits], "text": vault_text},
-            "5_final_qc": {"agent": "zro", "verdict": qc_verdict, "text": qc_text},
-        },
-        "outcome": outcome,
-        "proof_level": ledger.proof_level,
-        "gates_passed": snap["gates_passed"],
-        "claims": snap["claims"],
-        "objections": objections,
-        "ledger_head": snap["head"],
-        "chain_valid": ledger.verify_chain(),
-    }
-    receipt_digest = sha256_hex(json_det(trace_core))
-    receipt_record = {
-        **trace_core,
-        "receipt_digest": receipt_digest,
-        "when": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "secs": secs,
-        "gates": snap["gates"],
-        "events": snap["events"],
-    }
-    save_receipt(data_dir, receipt_record)
-
-    display_text = (
-        qc_text
-        + f"\n\n— Zro 5-Stage Hunt ({outcome} · Scout:{names['neon']} → Legit:{'OK' if legit_verdict == 'pass' else 'FLAG'} → "
-          f"Online:{'NOVEL' if online_verdict == 'pass' else 'DUP'} → Vault:{'NEW' if vault_verdict == 'pass' else 'DUP'} → "
-          f"QC:{'PASS' if qc_verdict == 'pass' else 'BLOCK'} · receipt sha256:{receipt_digest[:12]})"
+    return _finalize(
+        outcome, "final_qc", qc_text, qc_out["model"],
+        f"Scout:{names['neon']} → Legit:OK → Online:NOVEL → Vault:NEW → QC:{'PASS' if qc_verdict == 'pass' else 'BLOCK'}",
+        [{"agent": "neon", "verdict": "pass"}, {"agent": "claude", "verdict": "pass"},
+         {"agent": "grok", "verdict": "pass"}, {"agent": "gpt", "verdict": "pass"}],
     )
-    remember("zro", "Zro", display_text)
 
-    route_summary = [
-        {"agent": "neon", "verdict": "pass"},
-        {"agent": "claude", "verdict": legit_verdict},
-        {"agent": "grok", "verdict": online_verdict},
-        {"agent": "gpt", "verdict": vault_verdict},
-    ]
-    emit({
-        "type": "receipt",
-        "case_id": case_id,
-        "receipt_digest": receipt_digest,
-        "outcome": outcome,
-        "proof_level": ledger.proof_level,
-        "gates_passed": snap["gates_passed"],
-        "gates_total": len(ORDERED_GATES),
-        "claims_count": len(snap["claims"]),
-        "objections_count": len(objections),
-        "chain_valid": receipt_record["chain_valid"],
-    })
+
+def run_goal_loop(
+    *,
+    task: str,
+    lead: str,
+    names: dict[str, str],
+    vias: dict[str, str],
+    context_block: str,
+    surface_info: dict | None,
+    call_cli: Callable[[str, str], dict],
+    emit: Callable[[dict], None],
+    get_injected: Callable[[str], str],
+    get_all_subs: Callable[[], str],
+    remember: Callable[[str, str, str], None],
+    mark_done: Callable[[str], None],
+    set_draft: Callable[[str], None],
+    vault_search_fn: Callable[[str], list[dict]],
+    deepen_context_fn: Callable[[str], str],
+    cancel_event: threading.Event,
+    data_dir: Path,
+    tool_exec_fn: Callable[[str], str] | None = None,
+    dispatch_directives: dict[str, str] | None = None,
+    jev_route: dict | None = None,
+    turbo: bool = False,
+    fake: bool = False,
+    max_rounds: int = 6,
+) -> dict:
+    """Persistent /goal loop: keeps running the 5-stage hunt pipeline until QC_PASS (ready_for_human),
+    user cancellation, or max_rounds is reached — carrying forward feedback, negative precedents,
+    and newly extracted source files between rounds.
+    """
+    t0 = time.time()
+    cap = max(1, min(int(max_rounds or 6), 12))
+    accumulated_ctx = context_block
+    prior_feedback: list[str] = []
+    all_steps: list[dict] = []
+    last_res: dict | None = None
+    stopped_by_user = False
+
+    emit({"type": "note", "text": f"🎯 /goal loop armed (up to {cap} rounds — won't stop until QC_PASS or Stop is clicked)"})
+
+    for rnd in range(1, cap + 1):
+        if cancel_event.is_set():
+            stopped_by_user = True
+            break
+        emit({"type": "goal_round", "round": rnd, "max_rounds": cap})
+        round_ctx = accumulated_ctx
+        if prior_feedback:
+            fb_blk = "\n\n".join(prior_feedback[-3:])
+            round_ctx = (
+                f"=== GOAL LOOP ROUND {rnd}/{cap} — PRIOR ROUND FEEDBACK & KILLED LEADS ===\n"
+                f"Previous round(s) were QC_BLOCKED. Do NOT repeat rejected/unsubstantiated hypotheses.\n"
+                f"Follow the concrete next verification steps below and cite exact file:line evidence:\n"
+                f"{clip_bytes(fb_blk, 2600)}\n=== END PRIOR FEEDBACK ===\n\n"
+                + accumulated_ctx
+            )
+
+        res = run_hunt_pipeline(
+            task=task,
+            mode="goal",
+            lead=lead,
+            names=names,
+            vias=vias,
+            context_block=round_ctx,
+            surface_info=surface_info,
+            call_cli=call_cli,
+            emit=emit,
+            get_injected=get_injected,
+            get_all_subs=get_all_subs,
+            remember=remember,
+            mark_done=mark_done,
+            set_draft=set_draft,
+            vault_search_fn=vault_search_fn,
+            data_dir=data_dir,
+            dispatch_directives=dispatch_directives,
+            jev_route=jev_route if rnd == 1 else None,
+            turbo=turbo,
+            fake=fake,
+            emit_final_message=False,
+        )
+        last_res = res
+        for st in res["steps"]:
+            all_steps.append({**st, "text": f"[Round {rnd}/{cap}] {st['text']}"})
+
+        if res["outcome"] == "ready_for_human":
+            emit({"type": "note", "text": f"🎯 Goal achieved on Round {rnd}/{cap}! (receipt sha256:{res['receipt_digest'][:12]})"})
+            final_msg = f"🎯 GOAL ACHIEVED (Round {rnd}/{cap})\n\n" + res["final"]
+            emit({
+                "type": "message",
+                "agent": "zro",
+                "text": final_msg,
+                "model": res["model"],
+                "outcome": res["outcome"],
+                "receipt": res["receipt_digest"][:12],
+                "rounds": rnd,
+            })
+            return {**res, "steps": all_steps, "final": final_msg, "rounds": rnd, "secs": round(time.time() - t0, 1)}
+
+        # Not yet achieved -> carry forward feedback + execute any TOOL: requests + pull mentioned source files!
+        qc_notes = res.get("qc_text") or res.get("final", "")
+        step_blob = "\n".join(st.get("text", "") for st in res.get("steps", []))
+        prior_feedback.append(f"Round {rnd} stopped at {res.get('stopped_at', 'qc')}:\n{qc_notes[:1200]}")
+        added_parts = []
+        if tool_exec_fn:
+            t_out = tool_exec_fn(step_blob)
+            if t_out:
+                added_parts.append(t_out)
+        extra_files = deepen_context_fn(qc_notes + "\n" + step_blob)
+        if extra_files and extra_files not in accumulated_ctx:
+            added_parts.append(extra_files)
+        if added_parts:
+            accumulated_ctx = "\n".join(added_parts) + "\n" + accumulated_ctx
+            emit({"type": "note", "text": f"🎯 Round {rnd}/{cap} blocked — loaded new tool output / source files for Round {rnd + 1}…"})
+        elif rnd < cap and not cancel_event.is_set():
+            emit({"type": "note", "text": f"🎯 Round {rnd}/{cap} blocked ({len(res.get('objections', {}))} blocker(s)) — retrying in Round {rnd + 1}/{cap} with prior feedback…"})
+
+    # Ended due to user stop or max_rounds
+    assert last_res is not None
+    reason = "STOPPED BY USER" if stopped_by_user else f"MAX ROUNDS REACHED ({cap}/{cap})"
+    final_msg = f"🎯 GOAL LOOP ENDED — {reason}\n\n" + last_res["final"]
     emit({
         "type": "message",
         "agent": "zro",
-        "text": display_text,
-        "model": qc_out["model"],
-        "outcome": outcome,
-        "receipt": receipt_digest[:12],
-        "route": route_summary,
+        "text": final_msg,
+        "model": last_res["model"],
+        "outcome": last_res["outcome"],
+        "receipt": last_res["receipt_digest"][:12],
+        "rounds": len(prior_feedback),
     })
-
-    return {
-        "case_id": case_id,
-        "outcome": outcome,
-        "receipt_digest": receipt_digest,
-        "proof_level": ledger.proof_level,
-        "gates_passed": snap["gates_passed"],
-        "claims": snap["claims"],
-        "objections": objections,
-        "steps": steps,
-        "final": display_text,
-        "model": qc_out["model"],
-        "secs": secs,
-    }
+    return {**last_res, "steps": all_steps, "final": final_msg, "rounds": len(prior_feedback), "secs": round(time.time() - t0, 1)}

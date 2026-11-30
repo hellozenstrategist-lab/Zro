@@ -28,6 +28,7 @@ import zro_jev as jev  # noqa: E402
 import zro_maps as maps  # noqa: E402
 import zro_sc as sc  # noqa: E402
 import zro_swarm as swarm  # noqa: E402
+import zro_tools as ztools  # noqa: E402
 import zro_vault as vault  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
@@ -362,9 +363,58 @@ def call_cli(agent: str, prompt: str, turbo: bool = False, cwd: Path | None = No
     raise CliError(f"unknown cli {cli}")
 
 
-# ---------------------------------------------------------------- swarm logic
+# ---------------------------------------------------------------- swarm logic & persistent memory
 HISTORY: dict[str, list[tuple[str, str]]] = {}  # thread -> [(speaker, text)]
+UI_MEMORY: dict = {"threads": {}, "goals": [], "goals_title": "", "mode": "delegate", "cur": "zro"}
 HLOCK = threading.Lock()
+
+
+def _mem_path() -> Path:
+    return DATA / "memory.json"
+
+
+def load_memory():
+    """Load persisted conversation history & UI threads from DATA/memory.json."""
+    p = _mem_path()
+    try:
+        if not p.is_file():
+            return
+        d = json.loads(p.read_text(encoding="utf-8"))
+        with HLOCK:
+            raw_h = d.get("history")
+            if isinstance(raw_h, dict):
+                HISTORY.clear()
+                for k, rows in raw_h.items():
+                    if isinstance(rows, list):
+                        HISTORY[k] = [(str(r[0]), str(r[1])[:4000]) for r in rows[-40:] if isinstance(r, list) and len(r) == 2]
+            for k in ("threads", "goals", "goals_title", "mode", "cur"):
+                if k in d:
+                    UI_MEMORY[k] = d[k]
+    except (OSError, ValueError):
+        pass
+
+
+def save_memory():
+    """Atomically persist HISTORY and UI_MEMORY to DATA/memory.json."""
+    p = _mem_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with HLOCK:
+            blob = {
+                "history": {k: [[w, t] for w, t in rows[-40:]] for k, rows in HISTORY.items()},
+                "threads": UI_MEMORY.get("threads") or {},
+                "goals": UI_MEMORY.get("goals") or [],
+                "goals_title": UI_MEMORY.get("goals_title") or "",
+                "mode": UI_MEMORY.get("mode") or "delegate",
+                "cur": UI_MEMORY.get("cur") or "zro",
+            }
+        tmp = p.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(blob, fh, ensure_ascii=False)
+        os.replace(tmp, p)
+    except OSError:
+        pass
 
 
 def transcript(thread: str, n: int = 8) -> str:
@@ -377,6 +427,7 @@ def remember(thread: str, who: str, text: str):
     with HLOCK:
         HISTORY.setdefault(thread, []).append((who, text[:4000]))
         del HISTORY[thread][:-40]
+    save_memory()
 
 
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}")
@@ -400,9 +451,94 @@ def prompt_for(role: str, body: str, N: dict, thread: str | None = None) -> str:
             (f"Recent conversation:\n{hist}\n\n" if hist else "") + body.strip() + "\n\nAnswer in plain text (no tool use).")
 
 
-JOB: dict = {"active": False}
+JOB: dict = {"active": False, "cancel": threading.Event()}
 JLOCK = threading.Lock()
 PATH_RE = re.compile(r"(~?/[^\s'\"`,;]+)")
+GH_URL_RE = re.compile(r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/\s,)]|$)")
+ETH_ADDR_RE = re.compile(r"\b(0x[a-fA-F0-9]{40})\b")
+GOAL_MAX_ROUNDS = int(os.environ.get("ZRO_GOAL_MAX_ROUNDS", "6"))
+
+
+def auto_fetch_contract_source(text: str, emit) -> Path | None:
+    """If the user provides an Etherscan URL or 0x contract address, fetch verified Solidity source via Sourcify."""
+    if FAKE:
+        return None
+    m = ETH_ADDR_RE.search(text)
+    if not m:
+        return None
+    addr = m.group(1)
+    low = text.lower()
+    chain_id = (
+        "42161" if "arbiscan" in low or "arbitrum" in low else
+        "10" if "optimistic.etherscan" in low or "optimism" in low else
+        "8453" if "basescan" in low or " base " in low else
+        "137" if "polygonscan" in low or "polygon" in low else
+        "56" if "bscscan" in low else "1"
+    )
+    dest = DATA / "contracts" / f"{chain_id}-{addr.lower()}"
+    if dest.is_dir() and any(dest.rglob("*.sol")):
+        emit({"type": "note", "text": f"Using cached verified source for {addr[:10]}… at {dest}"})
+        return dest
+    import urllib.request
+    emit({"type": "status", "agent": "zro", "anim": "scanning", "fallback": "work",
+          "label": f"Fetching verified source {addr[:10]}…", "sub": f"Sourcify (chain {chain_id})"})
+    try:
+        url = f"https://sourcify.dev/server/files/any/{chain_id}/{addr}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Zro-SC/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        files = data.get("files") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        wrote = 0
+        for f in files:
+            nm = str(f.get("name") or "")
+            content = f.get("content")
+            if not nm.endswith((".sol", ".vy")) or not isinstance(content, str):
+                continue
+            safe_rel = Path(*[p for p in Path(nm).parts if p not in ("", ".", "..", "/")])
+            target = (dest / "src" / safe_rel).resolve()
+            if dest.resolve() not in target.parents:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            wrote += 1
+        if wrote > 0:
+            emit({"type": "note", "text": f"Fetched {wrote} verified contract file(s) for {addr[:10]}… → {dest}"})
+            return dest
+    except Exception as e:
+        emit({"type": "note", "text": f"Sourcify lookup for {addr[:10]}… returned no verified source ({str(e)[:80]})"})
+    return None
+
+
+def auto_clone_github(text: str, emit) -> Path | None:
+    """If the user mentions a public GitHub repo URL, shallow-clone it into DATA/repos/ for real source inspection."""
+    if FAKE:
+        return None
+    m = GH_URL_RE.search(text)
+    if not m:
+        return None
+    owner, name = m.group(1), m.group(2)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", name):
+        return None
+    dest = DATA / "repos" / f"{owner}-{name}"
+    if (dest / ".git").is_dir():
+        emit({"type": "note", "text": f"Using local clone of {owner}/{name} at {dest}"})
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    url = f"https://github.com/{owner}/{name}.git"
+    emit({"type": "status", "agent": "zro", "anim": "scanning", "fallback": "work",
+          "label": f"Cloning {owner}/{name}", "sub": "Shallow read-only clone for real source inspection"})
+    try:
+        r = subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1", "--single-branch", url, str(dest)],
+            capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL,
+        )
+        if r.returncode == 0 and dest.is_dir():
+            emit({"type": "note", "text": f"Cloned {owner}/{name} → {dest} (ready for real file:line inspection)"})
+            return dest
+        emit({"type": "note", "text": f"Could not clone {owner}/{name}: {r.stderr.strip()[:140]}"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        emit({"type": "note", "text": f"Clone skipped for {owner}/{name}: {e}"})
+    return None
 
 
 def cli_of(agent: str) -> str:
@@ -452,19 +588,25 @@ def save_to_vault(rec: dict, N: dict, emit):
         emit({"type": "note", "text": f"Couldn't save to the vault: {e}"})
 
 
-def run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "sparse_ring"):
+def run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "sparse_ring", max_rounds: int = GOAL_MAX_ROUNDS):
+    cancel_ev = threading.Event()
     with JLOCK:
-        JOB.clear(); JOB.update(active=True, text=text, agent=agent, mode=mode, subs=[], done=set())
+        JOB.clear(); JOB.update(active=True, text=text, agent=agent, mode=mode, subs=[], done=set(), cancel=cancel_ev)
     try:
-        _run_job(agent, mode, text, emit, N, topology=topology)
+        _run_job(agent, mode, text, emit, N, topology=topology, max_rounds=max_rounds, cancel_ev=cancel_ev)
     finally:
         with JLOCK:
             JOB["active"] = False
 
 
-def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "sparse_ring"):
+def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "sparse_ring",
+             max_rounds: int = GOAL_MAX_ROUNDS, cancel_ev: threading.Event | None = None):
     """Stream a job. emit(dict) sends one event to the browser. N = display names."""
     t0 = time.time()
+    # Support typing `/goal ...` directly in any mode
+    if agent == "zro" and re.match(r"^/goal\b", text.strip(), re.I):
+        text = re.sub(r"^/goal\s*", "", text.strip(), count=1, flags=re.I).strip() or text
+        mode = "goal"
     rec = {"text": text, "mode": mode if agent == "zro" else "direct", "agent": agent, "steps": []}
     ctx = vault_context(text, emit)
     if agent != "zro":
@@ -486,23 +628,23 @@ def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "s
         emit({"type": "done", "secs": round(time.time() - t0, 1)})
         return
 
-    # Reviewing or bug-hunting a codebase? Map it first + extract read-only pinned security surface excerpts
+    # Acquire target sources: local path, bounty/scope URL (Immunefi, etc.), GitHub repo, or 0x contract address
     mapctx = ""
     surface_info = None
-    found_repo = None
     is_sc_repo = False
-    for cand in PATH_RE.findall(text):
-        try:
-            repo = maps.check_repo(cand.rstrip(".)"))
-        except maps.MapError:
-            continue
-        found_repo = repo
+    acq = ztools.acquire_target_sources(text, DATA, emit, fake=FAKE)
+    repo_box = [acq["repo"]]
+    if acq.get("scope_context"):
+        mapctx += acq["scope_context"]
+    found_repo = repo_box[0]
+    if found_repo:
+        repo = found_repo
         m = run_map(repo, emit, N, inside_job=True)
         if m:
             rec["map"] = m["md_name"]
             top = ", ".join(f"{a['name']} {a['progress']}% ({a['status']})" for a in m["tree"]["children"][:14])
             mapctx = f"Codebase map of {repo} by {N[MAPPER]}: {m['tree']['progress']}% complete. {m.get('summary', '')}\nAreas: {top}\n\n"
-        surface_info = maps.security_surface(repo, max_bytes=3600 if mode == "hunt" else 2000)
+        surface_info = maps.security_surface(repo, max_bytes=3600 if mode in ("hunt", "antigravity", "goal") else 2000)
         if surface_info["excerpt"]:
             mapctx += surface_info["excerpt"]
             emit({"type": "note", "text": f"Security surface: {surface_info['summary']}"})
@@ -523,17 +665,17 @@ def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "s
                 + (f"Static smart contract audit leads ({sc_aud['summary']}):\n{sc_lines}\n\n" if sc_lines else "\n")
             )
             emit({"type": "note", "text": f"Smart contract audit: {sc_aud['summary']}"})
-        break
 
-    turbo = (mode == "antigravity")
+    is_goal = (mode == "goal")
+    turbo = (mode == "antigravity") or (is_goal and "--turbo" in text)
     if turbo:
         emit({"type": "note", "text": "⚡ AntiGravity TURBO mode armed — full autonomous CLI tool access enabled" + (f" in {found_repo}" if found_repo else "")})
 
     # Jev (Vercel AI Gateway router) decides mode refinement, topology, and per-agent tailored commands
     emit({"type": "status", "agent": "zro", "anim": "scanning", "fallback": "ponder",
           "label": "Jev is routing commands", "sub": f"Vercel AI Gateway · {JEV.model}"})
-    jev_plan = JEV.decide(text, "hunt" if turbo else mode, N, is_sc=is_sc_repo, has_repo=bool(found_repo), fake=FAKE)
-    effective_mode = "antigravity" if turbo else (jev_plan.get("mode") if jev_plan.get("mode") in ("delegate", "hunt") else mode)
+    jev_plan = JEV.decide(text, "hunt" if (turbo or is_goal) else mode, N, is_sc=is_sc_repo, has_repo=bool(found_repo), fake=FAKE)
+    effective_mode = "goal" if is_goal else ("antigravity" if turbo else (jev_plan.get("mode") if jev_plan.get("mode") in ("delegate", "hunt") else mode))
     effective_topo = topology if topology in swarm.EXPOSURE_MATRICES else jev_plan.get("topology", "sparse_ring")
     if topology == "sparse_ring" and jev_plan.get("topology") in swarm.EXPOSURE_MATRICES:
         effective_topo = jev_plan["topology"]
@@ -572,7 +714,42 @@ def _run_job(agent: str, mode: str, text: str, emit, N: dict, topology: str = "s
         v = SETTINGS.vault
         return vault.search(v, q, k=6, skip_zro_jobs=False) if v else []
 
-    if effective_mode in ("hunt", "antigravity") or turbo:
+    def _deepen(qc_txt: str) -> str:
+        return maps.extract_mentioned_files(repo_box[0], qc_txt) if repo_box[0] else ""
+
+    def _exec_tools(agent_blob: str) -> str:
+        out_txt, new_repo, _ = ztools.execute_harness_actions(agent_blob, DATA, repo_box[0], emit, fake=FAKE)
+        if new_repo and new_repo != repo_box[0]:
+            repo_box[0] = new_repo
+        return out_txt
+
+    if is_goal:
+        res = swarm.run_goal_loop(
+            task=text,
+            lead=lead,
+            names=N,
+            vias={k: via_for(k) for k in AGENTS},
+            context_block=ctx + mapctx,
+            surface_info=surface_info,
+            call_cli=_swarm_cli,
+            emit=emit,
+            get_injected=injected,
+            get_all_subs=lambda: all_subs(N),
+            remember=remember,
+            mark_done=_mark_done,
+            set_draft=_set_draft,
+            vault_search_fn=_vault_dup_search,
+            deepen_context_fn=_deepen,
+            tool_exec_fn=_exec_tools,
+            cancel_event=cancel_ev or threading.Event(),
+            data_dir=DATA,
+            dispatch_directives=jev_plan.get("dispatch"),
+            jev_route=jev_plan,
+            turbo=turbo,
+            fake=FAKE,
+            max_rounds=max_rounds,
+        )
+    elif effective_mode in ("hunt", "antigravity") or turbo:
         res = swarm.run_hunt_pipeline(
             task=text,
             mode=effective_mode,
@@ -733,6 +910,109 @@ def providers(check: bool = False) -> dict:
     return {"lead": ld, "lead_via": via_for(ld), "agents": out, "fake": FAKE, "models": saved_models(), "backends": saved_backends()}
 
 
+def scroll_feed(cat: str = "memes", sub: str = "") -> list[dict]:
+    """Fetch live embeddable doom-scroll items (Reddit media, YouTube Shorts/tech RSS, Hacker News)."""
+    import hashlib
+    import urllib.request
+    import xml.etree.ElementTree as ET
+    ua = "Mozilla/5.0 (X11; Linux x86_64) ZroScrollBreak/1.0"
+    items: list[dict] = []
+
+    if cat == "shorts":
+        # Public YouTube Atom feeds (embeddable via youtube-nocookie.com/embed/<id>)
+        channels = [
+            ("Fireship", "UCsBjURrPoezykLs9EqgamOA"),
+            ("LiveOverflow", "UClcE-kVhqyiHCcjYwcpfj9w"),
+            ("Computerphile", "UC9-y-6csu5WGm29I7JiwpnA"),
+            ("3Blue1Brown", "UCYO_jab_esuFRV4b17AJtAw"),
+        ]
+        ns = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+        for ch_name, cid in channels:
+            try:
+                req = urllib.request.Request(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}", headers={"User-Agent": ua})
+                with urllib.request.urlopen(req, timeout=6) as r:
+                    root = ET.fromstring(r.read())
+                for entry in root.findall("a:entry", ns)[:5]:
+                    vid = entry.findtext("yt:videoId", default="", namespaces=ns)
+                    title = entry.findtext("a:title", default="", namespaces=ns)
+                    if vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+                        items.append({
+                            "kind": "yt", "id": vid, "source": f"YouTube · {ch_name}",
+                            "title": title[:140], "url": f"https://www.youtube.com/watch?v={vid}",
+                        })
+            except Exception:
+                continue
+        return items[:20]
+
+    if cat == "hn":
+        try:
+            req = urllib.request.Request("https://hacker-news.firebaseio.com/v0/topstories.json", headers={"User-Agent": ua})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                ids = json.loads(r.read().decode("utf-8"))[:15]
+            for hid in ids:
+                try:
+                    req2 = urllib.request.Request(f"https://hacker-news.firebaseio.com/v0/item/{hid}.json", headers={"User-Agent": ua})
+                    with urllib.request.urlopen(req2, timeout=4) as r2:
+                        it = json.loads(r2.read().decode("utf-8")) or {}
+                    if it.get("title"):
+                        items.append({
+                            "kind": "card", "id": f"hn-{hid}", "source": "Hacker News",
+                            "title": str(it["title"])[:160],
+                            "meta": f"▲ {it.get('score', 0)} · {it.get('descendants', 0)} comments · by {it.get('by', '')}",
+                            "url": it.get("url") or f"https://news.ycombinator.com/item?id={hid}",
+                        })
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return items
+
+    if cat == "sec":
+        # Live security & systems feed from Lobste.rs + Hacker News security/crypto stories
+        try:
+            req = urllib.request.Request("https://lobste.rs/t/security.json", headers={"User-Agent": ua})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                rows = json.loads(r.read().decode("utf-8"))[:15]
+            for it in rows:
+                if it.get("title"):
+                    items.append({
+                        "kind": "card", "id": f"lob-{it.get('short_id', '')}",
+                        "source": "Lobste.rs · Security",
+                        "title": str(it["title"])[:160],
+                        "meta": f"▲ {it.get('score', 0)} · {it.get('comment_count', 0)} comments · {', '.join((it.get('tags') or [])[:3])}",
+                        "url": it.get("url") or it.get("comments_url") or "",
+                    })
+        except Exception:
+            pass
+        return items
+
+    # Live embedded meme / custom subreddit media feed via meme-api.com (no Reddit 429 blocks)
+    clean_sub = re.sub(r"[^A-Za-z0-9_]", "", sub or "")[:40]
+    api_url = f"https://meme-api.com/gimme/{clean_sub}/20" if clean_sub else "https://meme-api.com/gimme/ProgrammerHumor/20"
+    try:
+        req = urllib.request.Request(api_url, headers={"User-Agent": ua})
+        with urllib.request.urlopen(req, timeout=7) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        for m in (data.get("memes") or []):
+            if m.get("nsfw"):
+                continue
+            img = str(m.get("url") or "")
+            if img.startswith("https://"):
+                items.append({
+                    "kind": "media",
+                    "id": f"mm-{hashlib.sha1(img.encode()).hexdigest()[:8]}",
+                    "source": f"r/{m.get('subreddit', clean_sub or 'memes')}",
+                    "title": str(m.get("title") or "")[:160],
+                    "meta": f"▲ {m.get('ups', 0)} · by u/{m.get('author', '')}",
+                    "video": "",
+                    "image": img,
+                    "url": str(m.get("postLink") or img),
+                })
+    except Exception:
+        pass
+    return items[:20]
+
+
 # ---------------------------------------------------------------- HTTP
 class H(BaseHTTPRequestHandler):
     server_version = "zro"
@@ -779,7 +1059,7 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-src https://platform.twitter.com https://www.tiktok.com https://www.instagram.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; media-src https: blob:; connect-src 'self'; frame-src https://platform.twitter.com https://www.tiktok.com https://www.instagram.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.end_headers()
             return self.wfile.write(body)
         static = {"/zro-gallery.html": "text/html; charset=utf-8", "/zro-engine.js": "text/javascript",
@@ -814,6 +1094,22 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, JEV.status())
         if path == "/api/models":
             return self._json(200, models_status())
+        if path == "/api/scroll/feed":
+            qs = parse_qs(urlparse(self.path).query)
+            cat = (qs.get("cat") or ["memes"])[0][:20]
+            sub = (qs.get("sub") or [""])[0][:80]
+            return self._json(200, {"cat": cat, "sub": sub, "items": scroll_feed(cat, sub)})
+        if path == "/api/memory":
+            with HLOCK:
+                out = {
+                    "threads": UI_MEMORY.get("threads") or {},
+                    "goals": UI_MEMORY.get("goals") or [],
+                    "goals_title": UI_MEMORY.get("goals_title") or "",
+                    "mode": UI_MEMORY.get("mode") or "delegate",
+                    "cur": UI_MEMORY.get("cur") or "zro",
+                    "history_counts": {k: len(v) for k, v in HISTORY.items()},
+                }
+            return self._json(200, out)
         self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
@@ -821,11 +1117,44 @@ class H(BaseHTTPRequestHandler):
             return self._json(403, {"error": "forbidden"})
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            if n > 20000:
+            max_len = 500_000 if self.path == "/api/memory" else 20_000
+            if n > max_len:
                 return self._json(413, {"error": "too large"})
             req = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._json(400, {"error": "bad json"})
+        if self.path == "/api/memory":
+            with HLOCK:
+                if isinstance(req.get("threads"), dict):
+                    clean_t = {}
+                    for k, rows in req["threads"].items():
+                        if k in ("zro", *AGENTS) and isinstance(rows, list):
+                            # Filter out non-serializable sub-agent widget placeholders, keep last 120 entries
+                            clean_t[k] = [r for r in rows[-120:] if isinstance(r, list) and r and r[0] != "sub"]
+                    UI_MEMORY["threads"] = clean_t
+                if isinstance(req.get("goals"), list):
+                    UI_MEMORY["goals"] = req["goals"][:12]
+                if isinstance(req.get("goals_title"), str):
+                    UI_MEMORY["goals_title"] = req["goals_title"][:80]
+                if req.get("mode") in ("delegate", "hunt", "antigravity", "goal", "ask"):
+                    UI_MEMORY["mode"] = req["mode"]
+                if req.get("cur") in ("zro", *AGENTS):
+                    UI_MEMORY["cur"] = req["cur"]
+            save_memory()
+            return self._json(200, {"ok": True})
+        if self.path == "/api/memory/clear":
+            ag = req.get("agent")
+            with HLOCK:
+                if req.get("all"):
+                    HISTORY.clear()
+                    UI_MEMORY["threads"] = {}
+                    UI_MEMORY["goals"] = []
+                    UI_MEMORY["goals_title"] = ""
+                elif ag in ("zro", *AGENTS):
+                    HISTORY.pop(ag, None)
+                    (UI_MEMORY.get("threads") or {}).pop(ag, None)
+            save_memory()
+            return self._json(200, {"ok": True})
         if self.path == "/api/providers/check":
             return self._json(200, providers(check=True))
         if self.path == "/api/jev/check":
@@ -932,16 +1261,24 @@ class H(BaseHTTPRequestHandler):
                 repo, action, emit, DATA,
                 fuzz_runs=fuzz_runs, match_test=match_test, match_contract=match_contract, seed=seed,
             ))
+        if self.path == "/api/stop":
+            with JLOCK:
+                ev = JOB.get("cancel")
+                was_active = bool(JOB.get("active"))
+                if isinstance(ev, threading.Event):
+                    ev.set()
+            return self._json(200, {"stopped": was_active})
         if self.path != "/api/run":
             return self._json(404, {"error": "not found"})
         agent, mode, text = req.get("agent"), req.get("mode", "delegate"), req.get("text")
         topology = req.get("topology", "sparse_ring")
-        if agent not in ("zro", *AGENTS) or mode not in ("delegate", "hunt", "antigravity", "ask") or not isinstance(text, str) \
+        max_rounds = int(req.get("max_rounds") or GOAL_MAX_ROUNDS)
+        if agent not in ("zro", *AGENTS) or mode not in ("delegate", "hunt", "antigravity", "goal", "ask") or not isinstance(text, str) \
                 or not text.strip() or len(text) > MAX_TEXT:
-            return self._json(400, {"error": "need agent, mode (delegate|hunt|antigravity|ask) and 1-4000 chars of text"})
+            return self._json(400, {"error": "need agent, mode (delegate|hunt|antigravity|goal|ask) and 1-4000 chars of text"})
 
         N = clean_names(req.get("names"))
-        return self._stream(lambda emit: run_job(agent, mode, text.strip(), emit, N, topology=topology))
+        return self._stream(lambda emit: run_job(agent, mode, text.strip(), emit, N, topology=topology, max_rounds=max_rounds))
 
     def _stream(self, fn):
         self.send_response(200)
@@ -990,6 +1327,7 @@ def main():
     a = ap.parse_args()
     FAKE = a.fake
     load_token()
+    load_memory()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     print(f"Zro is up: http://127.0.0.1:{a.port}/  (lead: {AGENTS[LEAD]['via']}{', FAKE mode' if FAKE else ''})", flush=True)
     try:

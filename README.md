@@ -1,6 +1,6 @@
 # Zro — local agent swarm on your own AI subscriptions
 
-**Version 0.3.0**
+**Version 0.4.0**
 
 Zro is a free, local "agent swarm" app. Your own AI subscriptions become a crew: **Zro** leads, **Nyx** (Gemini) drafts, and **Sol** (Claude), **Vex** (Grok) and **Ace** (ChatGPT) review. It runs on your machine through each vendor's official CLI, so you need no API keys and no Zro account.
 
@@ -71,9 +71,12 @@ Antigravity), so Gemini goes through `agy`.
 - **Hunt mode's online duplicate check** sends a short summary of each finding (up to 140 characters) to GitHub's public advisory and issue search, unauthenticated, to see whether it's already known. Don't use hunt mode on code whose findings must stay private.
 - **Jev** sends your commands to the Vercel AI Gateway to decide how to route them. Leave Jev's key unset to keep routing local.
 
+- **Agent tools (0.4.0).** During a job the agents can ask Zro to fetch web pages (public internet only; localhost and LAN addresses are blocked), shallow-clone public GitHub repos into `data/repos/` with git hooks disabled, pull verified contract source from Sourcify, read and search files inside the target repo, and install a few audit tools (`slither`, `halmos`, `solc-select` via pipx; `aderyn` via cargo). Pages and repos the agents read can contain prompt injection, so review findings before acting on them.
+- **Scroll feeds** pull public items from YouTube RSS, Hacker News, Lobsters and meme-api.com.
+
 ## Files
 
-- `zro_server.py`: local server (CLI adapters, SSE, API, per-bot backend and `--model` routing, AntiGravity turbo mode; reads the live ChatGPT model list from `~/.codex/models_cache.json` if it exists). `zro_jev.py`: Jev, the command router (Vercel AI Gateway; key kept in `data/jev.key` or env, never in the repo). `zro_swarm.py`: async swarm engine, evidence ledger, Anti Convergence protocol. `zro_sc.py`: smart contract audit/fuzz and GPU detection. `zro_maps.py` / `zro_vault.py`: codebase maps / Obsidian.
+- `zro_server.py`: local server (CLI adapters, SSE, API, per-bot backend and `--model` routing, AntiGravity turbo mode; reads the live ChatGPT model list from `~/.codex/models_cache.json` if it exists). `zro_jev.py`: Jev, the command router (Vercel AI Gateway; key kept in `data/jev.key` or env, never in the repo). `zro_swarm.py`: async swarm engine, evidence ledger, Anti Convergence protocol. `zro_sc.py`: smart contract audit/fuzz and GPU detection. `zro_maps.py` / `zro_vault.py`: codebase maps / Obsidian. `zro_tools.py`: in-harness agent tools (fetch, clone, read/search, audit, tool install).
 - `tools/test_swarm.py`: test suite (`python3 tools/test_swarm.py`).
 - `docs/screens/`: screenshots.
 

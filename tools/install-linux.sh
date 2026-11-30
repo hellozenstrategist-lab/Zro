@@ -15,7 +15,7 @@ PY=/usr/bin/python3
 
 echo "Building zro.html…"; "$PY" "$SRC/tools/build.py" >/dev/null
 mkdir -p "$APP" "$SHARE/data" "$BIN" "$(dirname "$UNIT")" "$(dirname "$DESK")"
-for f in zro_server.py zro_jev.py zro_swarm.py zro_sc.py zro_maps.py zro_vault.py zro.html zro-gallery.html zro-engine.js zro-pack-core.js \
+for f in zro_server.py zro_jev.py zro_swarm.py zro_sc.py zro_tools.py zro_maps.py zro_vault.py zro.html zro-gallery.html zro-engine.js zro-pack-core.js \
          zro-pack-a.js zro-pack-b.js zro-pack-c.js zro-pack-d.js README.md zro-icon-512.png; do
   install -m 0644 "$SRC/$f" "$APP/$f"
 done

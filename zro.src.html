@@ -77,6 +77,9 @@ kbd{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3
 .seg button{border:0;background:none;border-radius:9px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--ink2)}
 .seg button[aria-pressed=true]{background:#fff;color:#0b0b0c}
 .seg button[data-m="antigravity"][aria-pressed=true]{background:linear-gradient(135deg,#ff6a00,#ff2d78);color:#fff;box-shadow:0 0 14px rgba(255,45,120,.45)}
+.seg button[data-m="goal"][aria-pressed=true]{background:linear-gradient(135deg,#7a3cff,#25d0ff);color:#fff;box-shadow:0 0 14px rgba(122,60,255,.45)}
+.stopbtn{height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,92,122,.75);background:rgba(255,92,122,.16);color:#ff9fb2;font-size:12.5px;font-weight:750;white-space:nowrap}
+.stopbtn:hover{background:rgba(255,92,122,.3)}
 
 .thread{overflow:auto;padding:18px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth;overscroll-behavior:contain}
 .thread::-webkit-scrollbar{width:8px}.thread::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:8px}
@@ -511,13 +514,14 @@ kbd{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink3
             <div class="chead">
               <div id="cav"></div>
               <div class="t"><h1 id="cname">Zro</h1><p id="cstatus"></p></div>
+              <button class="ghost" id="clearChatBtn" type="button" title="Start a fresh chat for this agent (Shift+click clears all)">New chat</button>
             </div>
             <div class="thread" id="thread" role="log" aria-live="polite" aria-label="Conversation"></div>
             <form class="composer" id="form">
               <div class="field"><label class="sr" for="txt">Message</label><textarea id="txt" rows="1"></textarea>
                 <button class="send" id="send" type="submit" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button></div>
               <div class="ctools" id="ctools">
-                <div class="seg" id="seg" role="group" aria-label="Message type"><button type="button" data-m="delegate" aria-pressed="true">Delegate</button><button type="button" data-m="hunt" aria-pressed="false">Bug Hunt</button><button type="button" data-m="antigravity" aria-pressed="false" title="Turbo mode: full autonomous CLI tool access in target repo">⚡ AntiGravity</button><button type="button" data-m="ask" aria-pressed="false">Ask</button></div>
+                <div class="seg" id="seg" role="group" aria-label="Message type"><button type="button" data-m="delegate" aria-pressed="true">Delegate</button><button type="button" data-m="hunt" aria-pressed="false">Bug Hunt</button><button type="button" data-m="antigravity" aria-pressed="false" title="Turbo mode: full autonomous CLI tool access in target repo">⚡ AntiGravity</button><button type="button" data-m="goal" aria-pressed="false" title="Persistent /goal loop: keeps iterating until QC_PASS or Stop">🎯 Goal</button><button type="button" data-m="ask" aria-pressed="false">Ask</button></div>
                 <span class="ctools-slot" id="intrSlot"></span>
               </div>
               <p class="hint" id="hint"></p>
@@ -681,6 +685,7 @@ function renderThread() {
   SEEN[cur] = list.length;
   if (cur === 'zro' && pending) t.append(typingEl());
   t.scrollTop = t.scrollHeight;
+  scheduleSaveMemory();
 }
 function select(k, focus) {
   const prev = cur; cur = k;
@@ -689,7 +694,12 @@ function select(k, focus) {
   const h = $('#cname'); h.textContent = a.name; if (a.lead) h.append(el('span', 'lead', 'LEAD'));
   else { const rb = el('button', 'rn'); rb.type = 'button'; rb.title = `Rename ${a.name}`; rb.setAttribute('aria-label', `Rename ${a.name}`); rb.textContent = '✎'; rb.addEventListener('click', () => startRename(a.key)); h.append(rb, el('span', 'prov', `on ${a.model}`)); }
   $('#intr')?.remove(); const ib = el('button', 'intr', '⚡ Interrupt'); ib.id = 'intr'; ib.type = 'button'; ib.title = `Give ${a.name} a side task for a sub-agent`;
-  ib.addEventListener('click', () => openInterrupt(a.key)); $('#intrSlot').replaceChildren(ib);
+  ib.addEventListener('click', () => openInterrupt(a.key));
+  const sb = el('button', 'stopbtn', '⏹ Stop'); sb.id = 'stopBtn'; sb.type = 'button'; sb.hidden = !busy; sb.title = 'Stop the active /goal loop after the current step';
+  sb.addEventListener('click', async () => {
+    try { await api('/api/stop', {}); toast('Stopping goal loop after current step…'); sb.disabled = true; } catch (e) { toast('Stop failed: ' + e.message); }
+  });
+  $('#intrSlot').replaceChildren(sb, ib);
   paintStatus();
   if (page === 'swarm') $('#crumb').textContent = `Swarm · ${a.name}`;
   $('#seg').hidden = !a.lead;
@@ -704,19 +714,23 @@ function paintStatus() {
 }
 function setMode(m) {
   if (byKey(cur).lead) mode = m;
+  scheduleSaveMemory();
   document.querySelectorAll('#seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
   const a = byKey(cur), txt = $('#txt');
   txt.placeholder = a.lead
-    ? (m === 'antigravity' ? '⚡ AntiGravity TURBO: give Zro a repo path & goal — full autonomous tool access…'
-      : m === 'hunt' ? 'Point Zro at a repo path or target to bug-hunt (Anti Convergence)…'
+    ? (m === 'goal' ? '🎯 /goal: paste a repo path or GitHub URL & bug-hunt goal — loops until QC_PASS…'
+      : m === 'antigravity' ? '⚡ AntiGravity TURBO: give Zro a repo path & goal — full autonomous tool access…'
+      : m === 'hunt' ? 'Point Zro at a repo path or GitHub URL to bug-hunt…'
       : m === 'delegate' ? 'Tell Zro what you want done…'
       : 'Ask Zro anything…')
     : `Message ${a.name} directly…`;
   $('#hint').textContent = a.lead
-    ? (m === 'antigravity'
+    ? (m === 'goal'
+      ? '🎯 /goal loop: auto-clones GitHub URLs, carries forward QC feedback & deeper files across rounds, and does not stop until QC_PASS (or ⏹ Stop). Add --turbo for full tool access.'
+      : m === 'antigravity'
       ? '⚡ AntiGravity TURBO: full autonomous tool access (read/edit/shell/fuzz) inside target repo, routed by Jev with Anti Convergence receipts.'
       : m === 'hunt'
-      ? 'Bug Hunt: parallel isolated proposals, 33% sparse exposure, security surface scan, concealed review, 12 proof gates & receipt. Enter to send.'
+      ? 'Bug Hunt: 1. Scout → 2. Legitimacy → 3. Online dup → 4. Obsidian vault → 5. Final QC & report. Paste a local path or GitHub URL.'
       : m === 'delegate'
       ? `Async parallel swarm: all 4 crew form isolated proposals, compare sparsely, then run concealed review. Include a path to map it first.`
       : 'Just a question. Nothing gets routed. Enter to send.')
@@ -827,14 +841,17 @@ function _setGoal(id, status, label, tip) {
   if (label) g.label = label;
   if (tip !== undefined) g.tip = tip;
 }
-function startJobGoals(agentKey, how) {
+function startJobGoals(agentKey, how, text = '') {
   $('#start').hidden = false;
   GOAL_COUNTS = { prop: 0, rev1: 0, rev2: 0 };
-  const isHunt5 = agentKey === 'zro' && (how === 'hunt' || how === 'antigravity');
-  const isSwarm = agentKey === 'zro' && how === 'delegate';
+  const effectiveHow = (agentKey === 'zro' && /^\/goal\b/i.test((text || '').trim())) ? 'goal' : how;
+  const isHunt5 = agentKey === 'zro' && (effectiveHow === 'hunt' || effectiveHow === 'antigravity' || effectiveHow === 'goal');
+  const isSwarm = agentKey === 'zro' && effectiveHow === 'delegate';
   ACTIVE_PIPELINE = isHunt5 ? 'hunt5' : '';
-  $('#startTitle').textContent = isHunt5
-    ? (how === 'antigravity' ? '⚡ AntiGravity Hunt goals' : 'Bug Hunt goals')
+  $('#startTitle').textContent = effectiveHow === 'goal'
+    ? '🎯 Goal loop · Round 1'
+    : isHunt5
+    ? (effectiveHow === 'antigravity' ? '⚡ AntiGravity Hunt goals' : 'Bug Hunt goals')
     : isSwarm ? 'Swarm goals' : `Goal · ${byKey(agentKey).name}`;
   if (isHunt5) {
     GOALS = [
@@ -862,6 +879,19 @@ function startJobGoals(agentKey, how) {
   renderGoals();
 }
 function updateGoalsFromEvent(ev) {
+  if (ev.type === 'goal_round') {
+    ACTIVE_PIPELINE = 'hunt5';
+    $('#startTitle').textContent = `🎯 Goal loop · Round ${ev.round}/${ev.max_rounds}`;
+    GOALS = [
+      { id: 'scout', label: `1. ${NM('neon')} scouts target (R${ev.round})`, status: 'now' },
+      { id: 'legit', label: `2. ${NM('claude')} checks if legit`, status: 'pending' },
+      { id: 'online_dup', label: `3. ${NM('grok')} checks online duplicates`, status: 'pending' },
+      { id: 'vault_dup', label: `4. ${NM('gpt')} checks Obsidian vault`, status: 'pending' },
+      { id: 'final_qc', label: '5. Zro runs Final QC & reports', status: 'pending' },
+    ];
+    renderGoals();
+    return;
+  }
   if (ev.type === 'jev_route') {
     const tip = Object.entries(ev.dispatch || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
     if (ev.mode === 'hunt' || ev.mode === 'antigravity') {
@@ -1072,11 +1102,12 @@ async function api(path, body) {
 function setAgentStatus(key, status, st) { const a = byKey(key); a.status = status; if (st) a.st = st; }
 async function liveRun(agentKey, how, text) {
   busy = true; send.disabled = true;
+  const sb0 = $('#stopBtn'); if (sb0) { sb0.hidden = false; sb0.disabled = false; }
   const isZro = agentKey === 'zro';
   THREADS[agentKey].push(['you', text]);
   pending = { label: isZro ? 'Zro is pondering' : `${byKey(agentKey).name} is thinking`, sub: '' };
   if (isZro) { ZRO.play('ponder'); if (how !== 'ask') resetInnerWorkings(); }
-  startJobGoals(agentKey, how);
+  startJobGoals(agentKey, how, text);
   renderThread();
   const pinged = new Set(); track({ type: 'start', how, text }, agentKey);
   const handle = (ev) => {
@@ -1086,7 +1117,7 @@ async function liveRun(agentKey, how, text) {
       pending = { label: ev.label, sub: ev.sub || '', agent: ev.agent };
       if (ev.agent !== 'zro') crewP(ev.agent).play(anim(['scanning', 'whiteboard'].includes(ev.anim) ? ev.anim : ev.agent === 'neon' && isZro ? 'typing-fast' : isZro ? 'reviewing' : 'ponder', 'work'));
       if (ev.anim === 'scanning' || ev.anim === 'whiteboard') mapProgress(ev);
-      if (isZro && ev.anim === 'reviewing') dm('zro', ev.agent, `Review ${NM('neon')}'s draft`);
+      if (isZro && ev.anim === 'reviewing' && ACTIVE_PIPELINE !== 'hunt5') dm('zro', ev.agent, `Review ${NM('neon')}'s draft`);
       if (ev.agent !== 'zro') { setAgentStatus(ev.agent, ev.label, 'run'); if (!pinged.has(ev.agent)) { pinged.add(ev.agent); ping(ev.agent, true); setTimeout(() => ping(ev.agent, false), 1800); } }
       if (isZro) ev.anim === 'talk' ? ZRO.play('talk', { mono: byKey(ev.target).mono, dot: byKey(ev.target).dot }) : ZRO.play(anim(ev.anim, ev.fallback || 'work'));
     } else if (ev.type === 'handoff') {
@@ -1095,8 +1126,9 @@ async function liveRun(agentKey, how, text) {
     } else if (ev.type === 'agent_note') {
       const a = byKey(ev.agent); THREADS[ev.agent].push(['them', ev.text]); if (cur !== ev.agent) a.unread++;
       crewP(ev.agent).play(anim(ev.verdict ? (ev.verdict === 'pass' ? 'approving' : 'requesting-changes') : 'shipping', 'wave'), { loops: 2, then: { state: 'rest' } });
-      setAgentStatus(ev.agent, ev.verdict ? (ev.verdict === 'pass' ? 'Passed it' : 'Asked for changes') : 'Draft done', 'idle');
-      if (isZro) dm(ev.agent, 'zro', ev.verdict ? `${ev.verdict.toUpperCase()} · ${ev.text.replace(/^\W*(pass|revise)\W*/i, '')}` : `Draft's ready · ${ev.text}`, { skipFrom: true });
+      const isHuntStage = ACTIVE_PIPELINE === 'hunt5' || ['scout', 'legit', 'online_dup', 'vault_dup', 'final_qc'].includes(ev.stage);
+      setAgentStatus(ev.agent, ev.verdict ? (ev.verdict === 'pass' ? 'Passed gate' : 'Halted / flagged') : (ev.stage === 'scout' ? 'Scout done' : 'Draft done'), 'idle');
+      if (isZro && !isHuntStage) dm(ev.agent, 'zro', ev.verdict ? `${ev.verdict.toUpperCase()} · ${ev.text.replace(/^\W*(pass|revise)\W*/i, '')}` : `Draft's ready · ${ev.text}`, { skipFrom: true });
       if (isZro && ev.verdict) ZRO.play(ev.verdict === 'pass' ? anim('nodding', 'work') : anim('requesting-changes', 'work'), { loops: 1, then: { state: anim('waiting-on-agent', 'work') } });
     } else if (ev.type === 'message') {
       THREADS[ev.agent].push(['them', ev.text]);
@@ -1123,16 +1155,93 @@ async function liveRun(agentKey, how, text) {
     }
   } catch (e) { handle({ type: 'error', text: `Lost the server: ${e.message}` }); }
   pending = null; busy = false; grow();
+  const sb1 = $('#stopBtn'); if (sb1) { sb1.hidden = true; sb1.disabled = false; }
   for (const a of AGENTS) if (!a.lead && a.st === 'run') setAgentStatus(a.key, 'Idle', 'idle');
   if (isZro && !failed) ZRO.play(anim('celebrating', 'rest'), ZRO.states.celebrating ? { loops: 1, then: { state: 'rest' } } : {});
   pullBack(agentKey, failed);
   renderAgents(); renderThread();
 }
+// ======================= PERSISTENT MEMORY (server + localStorage) =======================
+let MEM_READY = false, memTimer = 0;
+function _defaultThread(k) {
+  if (k === 'zro') return [['hero'], ['them', `Yo. I'm Zro. Hand me a Bug Hunt, /goal, or Delegate job — your chat history is saved automatically across restarts.`]];
+  return [['crew'], ['note', `Direct line to ${NM(k)}`]];
+}
+function _memPayload() {
+  const cleanThreads = {};
+  for (const a of AGENTS) {
+    cleanThreads[a.key] = (THREADS[a.key] || []).filter((r) => Array.isArray(r) && r[0] !== 'sub').slice(-120);
+  }
+  return {
+    threads: cleanThreads,
+    goals: GOALS.slice(0, 12),
+    goals_title: $('#startTitle')?.textContent || 'Get started',
+    mode,
+    cur,
+  };
+}
+function saveMemoryNow(keepalive = false) {
+  if (!MEM_READY) return;
+  const payload = _memPayload();
+  try { localStorage.setItem('zro.memory', JSON.stringify(payload)); } catch (e) { /* storage full/blocked */ }
+  if (LIVE) {
+    try {
+      fetch('/api/memory', {
+        method: 'POST',
+        headers: { 'X-Zro-Token': TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive,
+      }).catch(() => {});
+    } catch (e) { /* ignore */ }
+  }
+}
+function scheduleSaveMemory() {
+  if (!MEM_READY) return;
+  clearTimeout(memTimer);
+  memTimer = setTimeout(() => saveMemoryNow(false), 280);
+}
+window.addEventListener('beforeunload', () => saveMemoryNow(true));
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveMemoryNow(true); });
+$('#clearChatBtn')?.addEventListener('click', async (e) => {
+  const all = e.shiftKey;
+  if (all) {
+    for (const a of AGENTS) { THREADS[a.key] = _defaultThread(a.key); SEEN[a.key] = THREADS[a.key].length; }
+    GOALS = [{ id: 'sub', label: '1. Connect your AI subscription', status: 'done' }, { id: 'crew', label: '2. Meet Zro and the crew', status: 'done' }, { id: 'first', label: '3. Hand Zro your first job', status: 'now', focusComposer: true }];
+    if ($('#startTitle')) $('#startTitle').textContent = 'Get started';
+    renderGoals();
+  } else {
+    THREADS[cur] = _defaultThread(cur); SEEN[cur] = THREADS[cur].length;
+  }
+  if (LIVE) { try { await api('/api/memory/clear', all ? { all: true } : { agent: cur }); } catch (err) { /* ignore */ } }
+  saveMemoryNow(false);
+  renderThread();
+  toast(all ? 'Cleared all chats & memory' : `Started a new chat with ${byKey(cur).name}`);
+});
+
 async function initLive() {
-  if (!LIVE) return;
-  $('#notice').textContent = 'Live · runs on your signed-in AI CLIs';
-  for (const a of AGENTS) if (!a.lead) { THREADS[a.key] = [['crew'], ['note', `Direct line to ${a.name}`]]; setAgentStatus(a.key, 'Idle', 'idle'); a.unread = 0; }
-  THREADS.zro = [['hero'], ['them', `Yo. I'm Zro. Hand me a Delegate or Bug Hunt job and I'll run the crew in parallel with Anti Convergence: ${NM('neon')} (Builder), ${NM('claude')} (Framer), ${NM('grok')} (Skeptic), and ${NM('gpt')} (Verifier) form isolated proposals, compare sparsely, run concealed review, and hand you a receipted result.`]];
+  if (!LIVE) { MEM_READY = true; return; }
+  $('#notice').textContent = 'Live · persistent memory · signed-in AI CLIs';
+  for (const a of AGENTS) { if (!a.lead) { setAgentStatus(a.key, 'Idle', 'idle'); a.unread = 0; } THREADS[a.key] = _defaultThread(a.key); }
+  // Restore persisted memory from server (falling back to localStorage)
+  let mem = null;
+  try { mem = await (await api('/api/memory')).json(); } catch (e) { /* ignore */ }
+  if (!mem || !Object.keys(mem.threads || {}).length) {
+    try { const ls = JSON.parse(localStorage.getItem('zro.memory') || 'null'); if (ls && ls.threads) mem = ls; } catch (e) { /* ignore */ }
+  }
+  if (mem) {
+    for (const a of AGENTS) {
+      const saved = mem.threads?.[a.key];
+      if (Array.isArray(saved) && saved.length) { THREADS[a.key] = saved; SEEN[a.key] = saved.length; }
+    }
+    if (Array.isArray(mem.goals) && mem.goals.length) {
+      GOALS = mem.goals;
+      if (mem.goals_title && $('#startTitle')) $('#startTitle').textContent = mem.goals_title;
+      renderGoals();
+    }
+    if (['delegate', 'hunt', 'antigravity', 'goal', 'ask'].includes(mem.mode)) mode = mem.mode;
+    if (AGENTS.some((a) => a.key === mem.cur)) cur = mem.cur;
+  }
+  MEM_READY = true;
   try {
     const p = await (await api('/api/providers')).json(); PROV = p;
     try { JEV = await (await api('/api/jev')).json(); } catch (e) { /* ignore */ }
@@ -1953,9 +2062,26 @@ const EMBEDS = [
   { kind: 'yt', label: 'Shorts', re: /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/, src: (id) => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&loop=1&playlist=${id}&playsinline=1` },
 ];
 const FEEDS = [['X', 'https://x.com/home'], ['TikTok', 'https://www.tiktok.com/foryou'], ['Reels', 'https://www.instagram.com/reels/'], ['Shorts', 'https://www.youtube.com/shorts']];
-const SCROLL = { items: [], at: 0, secs: 0, pull: true, warned: 0 };
+const SCROLL = { items: [], feedItems: [], tab: 'memes', sub: '', loading: false, at: 0, secs: 0, pull: true, warned: 0 };
 try { const sv = JSON.parse(localStorage.getItem('zro.scroll') || '{}'); if (Array.isArray(sv.items)) SCROLL.items = sv.items.filter((x) => EMBEDS.some((e) => e.kind === x.kind) && /^[A-Za-z0-9_-]{1,40}$/.test(x.id)); SCROLL.pull = sv.pull !== false; } catch (e) { /* fresh */ }
 const saveScroll = () => { try { localStorage.setItem('zro.scroll', JSON.stringify({ items: SCROLL.items, pull: SCROLL.pull })); } catch (e) { /* not persisted */ } };
+const activeReelItems = () => (SCROLL.tab === 'saved' ? SCROLL.items : SCROLL.feedItems);
+async function loadScrollFeed(cat = SCROLL.tab, sub = SCROLL.sub) {
+  SCROLL.tab = cat; SCROLL.sub = sub; SCROLL.at = 0;
+  if (cat === 'saved') { if (page === 'scroll') renderPage('scroll'); return; }
+  if (!LIVE) { toast('Start Zro server for live embedded feeds'); return; }
+  SCROLL.loading = true; if (page === 'scroll') renderPage('scroll');
+  try {
+    const qs = new URLSearchParams({ cat, ...(sub ? { sub } : {}) });
+    const d = await (await api('/api/scroll/feed?' + qs.toString())).json();
+    SCROLL.feedItems = Array.isArray(d.items) ? d.items : [];
+  } catch (e) {
+    SCROLL.feedItems = [];
+    toast('Could not load feed: ' + e.message);
+  }
+  SCROLL.loading = false;
+  if (page === 'scroll') renderPage('scroll');
+}
 function parseLinks(text) {
   const out = [];
   for (const raw of text.split(/\s+/)) for (const e of EMBEDS) { const m = raw.match(e.re); if (m) { out.push({ kind: e.kind, id: m[1], url: raw.slice(0, 300) }); break; } }
@@ -1967,16 +2093,58 @@ function openFeed(label, url) {
   if (!w) toast('Your browser blocked the pop-up. Allow pop-ups for Zro'); else act('you', `Opened ${label} in a side window`, 'you');
 }
 function slideFor(it, i) {
-  const e = EMBEDS.find((x) => x.kind === it.kind), sl = el('div', 'slide'); sl.dataset.i = i;
-  sl.append(el('span', 'src', e.label), el('div', 'ph', 'Loading…'));
+  const sl = el('div', 'slide'); sl.dataset.i = i;
+  if (it.kind === 'media') {
+    sl.style.background = '#08080c';
+    sl.append(el('span', 'src', it.source || 'Feed'));
+    if (it.video) {
+      const v = document.createElement('video');
+      v.src = it.video; v.muted = true; v.loop = true; v.playsInline = true; v.controls = true; v.preload = 'metadata';
+      v.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000';
+      sl.append(v);
+    } else if (it.image) {
+      const im = document.createElement('img');
+      im.src = it.image; im.alt = it.title || ''; im.loading = 'lazy';
+      im.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000';
+      sl.append(im);
+    }
+    const cap = el('div');
+    cap.style.cssText = 'position:absolute;left:0;right:0;bottom:0;padding:14px 14px 16px;background:linear-gradient(transparent,rgba(0,0,0,.88) 38%);color:#fff;pointer-events:none';
+    cap.append(el('b', null, it.title || ''), el('small', null, it.meta || ''));
+    cap.lastChild.style.cssText = 'display:block;margin-top:4px;opacity:.78;font-size:12px';
+    sl.append(cap);
+    return sl;
+  }
+  if (it.kind === 'card') {
+    sl.style.cssText = 'background:radial-gradient(circle at 20% 20%,rgba(122,60,255,.28),#0c0c12 70%);padding:26px;display:flex;flex-direction:column;justify-content:center;gap:12px;color:#fff';
+    sl.append(el('span', 'src', it.source || 'Feed'));
+    const h = el('h2', null, it.title || ''); h.style.cssText = 'margin:0;font-size:20px;line-height:1.3';
+    sl.append(h);
+    if (it.body) { const p = el('p', null, it.body); p.style.cssText = 'margin:0;font-size:13.5px;opacity:.82;line-height:1.45'; sl.append(p); }
+    if (it.meta) { const m = el('small', null, it.meta); m.style.cssText = 'opacity:.72;font-size:12.5px'; sl.append(m); }
+    if (it.url) {
+      const a = el('a', 'btn', 'Read story ↗'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.style.alignSelf = 'flex-start'; a.style.textDecoration = 'none';
+      sl.append(a);
+    }
+    return sl;
+  }
+  const e = EMBEDS.find((x) => x.kind === it.kind);
+  sl.append(el('span', 'src', it.source || e?.label || 'Embed'), el('div', 'ph', it.title || 'Loading…'));
   return sl;
 }
 function mountAround(i) { // keep only the visible reel and its neighbours alive
+  const list = activeReelItems();
   document.querySelectorAll('.reel .slide').forEach((sl) => {
-    const k = +sl.dataset.i, it = SCROLL.items[k], has = sl.querySelector('iframe');
-    if (Math.abs(k - i) <= 1 && it && !has) {
+    const k = +sl.dataset.i, it = list[k];
+    if (!it) return;
+    const vid = sl.querySelector('video');
+    if (vid) { if (k === i) vid.play().catch(() => {}); else vid.pause(); return; }
+    if (it.kind === 'media' || it.kind === 'card') return;
+    const has = sl.querySelector('iframe');
+    if (Math.abs(k - i) <= 1 && !has) {
       const e = EMBEDS.find((x) => x.kind === it.kind), f = document.createElement('iframe');
-      f.src = e.src(it.id); f.loading = 'lazy'; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.title = `${e.label} post`;
+      f.src = e.src(it.id); f.loading = 'lazy'; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.title = it.title || `${e.label} post`;
       f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation');
       f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
       sl.querySelector('.ph')?.remove(); sl.append(f);
@@ -1999,27 +2167,60 @@ function doomTick() {
   }, 1000);
 }
 function pageScroll(b, P) {
-  const fd = el('div', 'feeds'); for (const [l, u] of FEEDS) fd.append(button(`Open ${l}`, null, () => openFeed(l, u)));
+  // Auto-load embedded feed on first visit so the phone reel is never empty!
+  if (LIVE && SCROLL.tab !== 'saved' && !SCROLL.feedItems.length && !SCROLL.loading) loadScrollFeed(SCROLL.tab, SCROLL.sub);
+
+  const fd = el('div', 'feeds');
+  for (const [id, label] of [['memes', '🔥 Memes'], ['sec', '🛡️ Sec & DeFi'], ['shorts', '🎬 YT Shorts'], ['hn', '⚡ Hacker News'], ['saved', `📌 Saved (${SCROLL.items.length})`]]) {
+    const bt = button(label, null, () => loadScrollFeed(id, ''));
+    bt.setAttribute('aria-pressed', String(SCROLL.tab === id));
+    if (SCROLL.tab === id) bt.style.cssText = 'background:#fff;color:#0b0b0c';
+    fd.append(bt);
+  }
+  fd.append(button('↻', null, () => loadScrollFeed(SCROLL.tab, SCROLL.sub)));
   P.act.append(fd);
+
+  const list = activeReelItems();
   const wrap = el('div', 'scrollwrap'), phone = el('div', 'phone'), reel = el('div', 'reel');
   phone.append(reel);
-  if (!SCROLL.items.length) {
+  if (SCROLL.loading) {
     const sl = el('div', 'slide'), bx = el('div', 'ph'); bx.style.padding = '28px';
-    bx.append(el('b', null, 'Nothing in your reel yet'), el('p', null, 'Paste X posts, TikToks, Reels or Shorts on the right, or open a full feed up top. It opens in a side window, signed in as you.'));
+    bx.append(el('b', null, 'Loading live embedded feed…'), el('p', null, 'Fetching fresh posts right into your Zro reel.'));
     sl.append(bx); reel.append(sl);
-  } else SCROLL.items.forEach((it, i) => reel.append(slideFor(it, i)));
+  } else if (!list.length) {
+    const sl = el('div', 'slide'), bx = el('div', 'ph'); bx.style.padding = '28px';
+    bx.append(el('b', null, SCROLL.tab === 'saved' ? 'No saved links yet' : 'No feed items loaded'),
+      el('p', null, SCROLL.tab === 'saved' ? 'Paste X posts, TikToks, Reels or Shorts on the right to build a custom reel.' : 'Tap a feed tab above (Memes, Sec & DeFi, YT Shorts, Hacker News) or hit ↻ to reload.'));
+    sl.append(bx); reel.append(sl);
+  } else list.forEach((it, i) => reel.append(slideFor(it, i)));
   const r2 = el('div', 'rail2');
   r2.append(button('↑', null, () => reelGo(-1)), button('↓', null, () => reelGo(1)));
-  const cur2 = SCROLL.items[SCROLL.at];
-  if (cur2) { const o = el('a', null, '↗'); o.href = cur2.url; o.target = '_blank'; o.rel = 'noopener noreferrer'; o.title = 'Open the original'; r2.append(o, button('✕', null, () => { SCROLL.items.splice(SCROLL.at, 1); SCROLL.at = Math.max(0, SCROLL.at - 1); saveScroll(); renderPage('scroll'); })); }
+  const cur2 = list[SCROLL.at];
+  if (cur2 && cur2.url) {
+    const o = el('a', null, '↗'); o.href = cur2.url; o.target = '_blank'; o.rel = 'noopener noreferrer'; o.title = 'Open original';
+    r2.append(o);
+    if (SCROLL.tab === 'saved') r2.append(button('✕', null, () => { SCROLL.items.splice(SCROLL.at, 1); SCROLL.at = Math.max(0, SCROLL.at - 1); saveScroll(); renderPage('scroll'); }));
+  }
   r2.querySelectorAll('button').forEach((x, i) => x.setAttribute('aria-label', ['Previous', 'Next', 'Remove'][i > 1 ? 2 : i]));
   phone.append(r2);
+
   const side = el('div'); side.style.cssText = 'display:flex;flex-direction:column;gap:14px';
   const pill = el('div', 'jobpill'); pill.append(el('span', null, '⚙'), el('span', null, '')); pill.hidden = true; side.append(pill);
-  const add = el('form', 'card scard'), ta = el('textarea'); ta.placeholder = 'Paste links: x.com/…/status/…, tiktok.com/@…/video/…, instagram.com/reel/…, youtube.com/shorts/…'; ta.setAttribute('aria-label', 'Links to add');
-  const ab = el('button', 'btn', 'Add to my reel'); ab.type = 'submit';
-  add.append(el('h2', null, 'Your reel'), ta, ab, el('p', 'kv', `${SCROLL.items.length} in the reel · ↑ ↓ or J / K to scroll`));
-  add.addEventListener('submit', (e) => { e.preventDefault(); const got = parseLinks(ta.value); if (!got.length) return toast('No X, TikTok, Reels or Shorts links in there'); SCROLL.items.push(...got.filter((g) => !SCROLL.items.some((x) => x.kind === g.kind && x.id === g.id))); saveScroll(); toast(`Added ${got.length}`); renderPage('scroll'); });
+
+  // Custom subreddit embedded loader
+  const subForm = el('form', 'card scard');
+  const subRow = el('div', 'row2'); subRow.style.gap = '8px';
+  const subIn = _styledInput(el('input')); subIn.placeholder = 'Any subreddit (e.g. ethdev, memes, wallstreetbets)'; subIn.value = SCROLL.sub;
+  const subGo = el('button', 'btn', 'Load in app'); subGo.type = 'submit';
+  subRow.append(subIn, subGo);
+  subForm.append(el('h2', null, 'Embedded feed right inside Zro'), subRow, el('p', 'kv', `${list.length} items ready · scroll wheel or ↑ ↓ / J K`));
+  subForm.addEventListener('submit', (e) => { e.preventDefault(); const v = subIn.value.trim().replace(/^r\//i, ''); if (v) loadScrollFeed('custom', v); });
+
+  const add = el('form', 'card scard'), ta = el('textarea'); ta.placeholder = 'Or paste single X / TikTok / Reels / Shorts links to embed here…'; ta.setAttribute('aria-label', 'Links to add');
+  const ab = el('button', 'btn alt', 'Add to Saved reel'); ab.type = 'submit';
+  add.append(el('h2', null, 'Pin links to your reel'), ta, ab);
+  add.addEventListener('submit', (e) => { e.preventDefault(); const got = parseLinks(ta.value); if (!got.length) return toast('No X, TikTok, Reels or Shorts links in there'); SCROLL.items.push(...got.filter((g) => !SCROLL.items.some((x) => x.kind === g.kind && x.id === g.id))); saveScroll(); SCROLL.tab = 'saved'; toast(`Added ${got.length}`); renderPage('scroll'); });
+
   const dc = el('div', 'card scard'), doom = el('div', 'doom'), dz = el('div', 'dz');
   if (!doomP) { doomP = ZRO.player(); doomP.play(anim('vibing', 'rest')); } dz.append(doomP.sprite('12 2 188 190', 'Zro watching you scroll'));
   const dt = el('div'); dt.append(el('small', null, 'Doom meter'), el('b', null, `${Math.floor(SCROLL.secs / 60)}:${String(SCROLL.secs % 60).padStart(2, '0')}`), el('small', null, 'Zro is judging, a little'));
@@ -2027,7 +2228,12 @@ function pageScroll(b, P) {
   const tg = el('div', 'tog'), tx = el('div'); tx.append(el('b', null, 'Pull me back'), el('small', null, 'When the crew finishes, Zro drags you back to your answer'));
   const sw = button('', 'sw', () => { SCROLL.pull = !SCROLL.pull; saveScroll(); sw.setAttribute('aria-pressed', String(SCROLL.pull)); }); sw.setAttribute('aria-pressed', String(SCROLL.pull)); sw.setAttribute('aria-label', 'Pull me back');
   tg.append(tx, sw); dc.append(doom, tg);
-  side.append(add, dc, el('p', 'kv boxed', 'Feeds open in their own window because X, TikTok and Instagram don’t allow their apps inside other sites. Single posts play here through their official embed players.'));
+
+  const popCard = el('div', 'card scard');
+  const popRow = el('div', 'feeds'); for (const [l, u] of FEEDS) popRow.append(button(`Pop out ${l}`, null, () => openFeed(l, u)));
+  popCard.append(el('small', null, 'Need your signed-in X / TikTok / IG feed? Those sites block iframes, so pop them out:'), popRow);
+
+  side.append(subForm, dc, add, popCard);
   wrap.append(phone, side); b.append(wrap);
   requestAnimationFrame(() => {
     reelObs?.disconnect();

@@ -425,3 +425,51 @@ def security_surface(repo: Path, max_bytes: int = 3600, max_hits: int = 12) -> d
         "excerpt": excerpt,
         "hotspots": [{"file": h["file"], "categories": h["categories"], "lines": [ln for ln, _, _ in h["lines"]]} for h in selected],
     }
+
+
+_MENTION_FILE_RE = re.compile(r"\b([A-Za-z0-9_.-]+\.(?:sol|vy|py|ts|tsx|js|go|rs|move|cairo|c|cpp|java))\b")
+
+
+def extract_mentioned_files(repo: Path, text: str, max_bytes: int = 4200) -> str:
+    """Find source files explicitly named in prior round feedback and return pinned file:line excerpts."""
+    wanted = []
+    seen = set()
+    for nm in _MENTION_FILE_RE.findall(text or ""):
+        low = nm.lower()
+        if low not in seen:
+            seen.add(low)
+            wanted.append(nm)
+    if not wanted:
+        return ""
+    found: list[tuple[str, Path]] = []
+    for cur, dirs, files in os.walk(repo):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("."))
+        rcur = os.path.relpath(cur, repo)
+        for f in sorted(files):
+            if f.lower() in seen:
+                rel = f if rcur == "." else f"{rcur}/{f}"
+                found.append((rel, Path(cur) / f))
+                if len(found) >= 5:
+                    break
+        if len(found) >= 5:
+            break
+    if not found:
+        return ""
+    blocks, used = [], 0
+    for rel, fp in found:
+        try:
+            if fp.stat().st_size > 250_000:
+                continue
+            lines = fp.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        numbered = "\n".join(f"  L{i}: {ln[:140]}" for i, ln in enumerate(lines[:75], start=1))
+        chunk = f"### Pinned file excerpt: {rel} (lines 1-{min(75, len(lines))} of {len(lines)})\n{numbered}\n"
+        if used + len(chunk.encode("utf-8")) > max_bytes:
+            rem = max_bytes - used
+            if rem > 300:
+                blocks.append(chunk[:rem] + "\n  [truncated]\n")
+            break
+        blocks.append(chunk)
+        used += len(chunk.encode("utf-8"))
+    return ("Deep-dive source files requested by prior round:\n" + "\n".join(blocks) + "\n") if blocks else ""
